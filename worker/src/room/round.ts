@@ -1,4 +1,5 @@
 import { ROUND_MS } from '../../../src/config';
+import type { RoundAnswerDot } from '../../../src/multiplayer/protocol';
 import type { RoomMember } from './state';
 
 export { buildRoundReveal } from './scoring';
@@ -166,6 +167,35 @@ export function recordAnswer(
       },
     },
   };
+}
+
+/**
+ * The dots already earned this round, in answer order. Only accepted answers
+ * are stored, so timeouts, spectators, second guesses, and late answers never
+ * appear here. Reconnects read this instead of replaying one message per dot.
+ */
+export function roundAnswerDots(
+  round: RoomRoundState,
+  correctOptionId: string,
+): RoundAnswerDot[] {
+  return Object.entries(round.answers ?? {})
+    .map(([playerId, answer]) => ({
+      playerId,
+      elapsedMs: Math.min(Math.max(answer.elapsedMs, 0), ROUND_MS),
+      correct: answer.optionId === correctOptionId,
+      receivedAt: answer.receivedAt,
+    }))
+    .sort(
+      (left, right) =>
+        left.elapsedMs - right.elapsedMs ||
+        left.receivedAt - right.receivedAt ||
+        left.playerId.localeCompare(right.playerId),
+    )
+    .map(({ playerId, elapsedMs, correct }) => ({
+      playerId,
+      elapsedMs,
+      correct,
+    }));
 }
 
 /** The official round deadline, owned by the server's clock. */

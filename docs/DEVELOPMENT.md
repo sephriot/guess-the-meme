@@ -81,7 +81,7 @@ The room server is built to stay on the Workers Free plan forever. It uses only 
 | SQLite row writes | 100,000 / day | 00:00 UTC |
 | SQLite stored data | 5 GB total | — |
 
-Incoming WebSocket messages count as Durable Object requests at a 20:1 ratio; outgoing messages are free. Hibernation and alarm-based timers keep duration use low.
+Incoming WebSocket messages count as Durable Object requests at a 20:1 ratio; outgoing messages are free. Hibernation and alarm-based timers keep duration use low. Each accepted answer adds exactly one `answer-dot` broadcast to the room; there are no heartbeats or per-tick messages.
 
 The code enforces these conservative guardrails:
 

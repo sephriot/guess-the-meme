@@ -4,9 +4,11 @@ import type {
   LobbyMessage,
   PlayerRole,
   RoomPhase,
+  RoundAnswerDot,
   RunPlan,
   RoomSnapshot,
 } from '../../../src/multiplayer/protocol';
+import { colorForIndex } from './colors';
 import type { RoomRoundState } from './round';
 import type { ScoreTable } from './scoring';
 
@@ -51,6 +53,8 @@ export interface ResumeTicket {
   ready: boolean;
   joinedAt: number;
   expiresAt: number;
+  /** Stable palette index, kept across a reconnect. */
+  color?: number;
   /** Set when the socket went away, so a long absence can cost the seat. */
   disconnectedAt?: number;
 }
@@ -89,6 +93,8 @@ export interface RoomMember {
   role: PlayerRole;
   ready: boolean;
   connected: boolean;
+  /** Stable palette index for this player. */
+  color?: number;
   /** Server join time, used for leaderboard and first-correct tie-breaks. */
   joinedAt?: number;
 }
@@ -229,13 +235,19 @@ export function decideJoin(
 }
 
 export function toLobbyMember(member: RoomMember): LobbyMember {
-  return {
+  const lobbyMember: LobbyMember = {
     playerId: member.playerId,
     nickname: member.nickname,
     role: member.role,
     ready: member.ready,
     connected: member.connected,
   };
+
+  if (member.color !== undefined) {
+    lobbyMember.color = colorForIndex(member.color);
+  }
+
+  return lobbyMember;
 }
 
 /** The lobby payload every membership change broadcasts. */
@@ -378,6 +390,7 @@ export function buildRoomSnapshot(
   phase: RoomPhase = 'lobby',
   roundIndex = 0,
   leaderboard: LeaderboardEntry[] = [],
+  answerDots: RoundAnswerDot[] = [],
 ): RoomSnapshot {
   return {
     roomName,
@@ -386,5 +399,6 @@ export function buildRoomSnapshot(
     roundIndex,
     members: members.map(toLobbyMember),
     leaderboard: leaderboard.map((entry) => ({ ...entry })),
+    answerDots: answerDots.map((dot) => ({ ...dot })),
   };
 }

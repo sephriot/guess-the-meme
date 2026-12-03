@@ -23,6 +23,15 @@ export interface MultiplayerScreenOptions {
   copyStatus?: string | null;
 }
 
+/** A small stable swatch shown beside every nickname in the lobby. */
+function renderColorSwatch(color: string | undefined): string {
+  if (color === undefined || color.length === 0) {
+    return '';
+  }
+
+  return `<span class="color-swatch" style="--swatch-color: ${escapeHtml(color)}" aria-hidden="true"></span>`;
+}
+
 function renderMembers(state: MultiplayerState): string {
   if (state.members.length === 0) {
     return '<li class="member member--empty">Waiting for players…</li>';
@@ -49,7 +58,7 @@ function renderMembers(state: MultiplayerState): string {
 
       return `
         <li class="member${modifier}">
-          <span class="member__name">${escapeHtml(member.nickname)}${you}${role}</span>
+          <span class="member__name">${renderColorSwatch(member.color)}${escapeHtml(member.nickname)}${you}${role}</span>
           <span class="member__status">${status}</span>
         </li>
       `;

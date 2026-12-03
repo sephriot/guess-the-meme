@@ -28,6 +28,12 @@ export interface RoundScreenOptions {
   spectator?: boolean;
   /** Extra reveal content, already escaped, for the multiplayer leaderboard. */
   revealDetails?: string;
+  /**
+   * Answer-dot markup for the current round. `undefined` keeps the solo timer
+   * untouched; an empty string still reserves the multiplayer dot track so the
+   * first answer cannot change the layout.
+   */
+  timerDots?: string;
 }
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -127,6 +133,7 @@ export function renderRoundScreen(
   const remainingMs = Math.max(0, ROUND_MS - elapsedMs);
   const remainingPercent = (remainingMs / ROUND_MS) * 100;
   const remainingSeconds = (remainingMs / 1000).toFixed(1);
+  const showDotTrack = screenOptions.timerDots !== undefined;
 
   const options = round.options
     .map((option, index) => {
@@ -234,9 +241,9 @@ export function renderRoundScreen(
         <span class="round-header__count">Round ${roundNumber} of ${totalRounds}</span>
       </header>
       ${watchingNote}
-      <section class="timer-block" aria-label="Round timer">
+      <section class="timer-block${showDotTrack ? ' timer-block--dots' : ''}" aria-label="Round timer">
         <div
-          class="timer"
+          class="timer${showDotTrack ? ' timer--dots' : ''}"
           role="progressbar"
           aria-label="Time remaining"
           aria-valuemin="0"
@@ -245,6 +252,7 @@ export function renderRoundScreen(
           data-timer
         >
           <div class="timer__fill" data-timer-fill style="width: ${remainingPercent.toFixed(2)}%"></div>
+          ${showDotTrack ? `<div class="timer__dots" data-timer-dots>${screenOptions.timerDots}</div>` : ''}
         </div>
         <div class="timer__meta">
           <span aria-live="polite">${escapeHtml(timerLabel)}</span>

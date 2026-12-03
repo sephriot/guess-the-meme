@@ -7,6 +7,7 @@ import type {
   RoundRevealMessage,
   RunPlan,
 } from '../../../src/multiplayer/protocol';
+import { colorForIndex } from './colors';
 import type { RoomRoundState } from './round';
 
 /** Cumulative run totals keyed by player id, with the public leaderboard shape. */
@@ -18,6 +19,7 @@ export interface ScoreMember {
   nickname: string;
   role: PlayerRole;
   joinedAt?: number;
+  color?: number;
 }
 
 /**
@@ -40,6 +42,9 @@ export function createScoreTable(
       score: 0,
       correctCount: 0,
       joinedAt: member.joinedAt ?? 0,
+      ...(member.color === undefined
+        ? {}
+        : { color: colorForIndex(member.color) }),
     };
   }
 

@@ -1,9 +1,11 @@
 import { memes } from '../../src/data/loadMemes';
 import {
   MULTIPLAYER_BUSY_MESSAGE,
+  type AnswerDotMessage,
   type ErrorCode,
   type HelloMessage,
   type PlayerRole,
+  type RoundAnswerDot,
   type RunEndMessage,
   type RunPlan,
   type RunPlanMessage,
@@ -13,6 +15,7 @@ import {
   type ServerMessage,
   type WelcomeMessage,
 } from '../../src/multiplayer/protocol';
+import { assignPlayerColor } from './room/colors';
 import { decodeClientMessage } from './room/messages';
 import { REGISTRY_OBJECT_NAME, type GuardMode } from './room/guardrails';
 import { normalizeRoomName } from './room/name';
@@ -25,6 +28,7 @@ import {
   markClipReady,
   recordAnswer,
   REVEAL_PAUSE_MS,
+  roundAnswerDots,
   roundDeadline,
   startPlayingRound,
   waitingSeatedPlayerIds,
@@ -115,6 +119,8 @@ interface SocketAttachment {
   role?: PlayerRole;
   ready?: boolean;
   joinedAt?: number;
+  /** Stable palette index for this player. */
+  color?: number;
   /** Rolling budget for joins and answers on this socket. */
   actions?: SocketActionWindow;
 }
@@ -161,6 +167,7 @@ function memberFromAttachment(
     ready: attachment.ready === true,
     connected: true,
     joinedAt: attachment.joinedAt ?? 0,
+    ...(attachment.color === undefined ? {} : { color: attachment.color }),
   };
 }
 
@@ -439,7 +446,12 @@ export class Room implements DurableObject {
       }
 
       this.state = decision.state;
-      const identity = this.newPlayer(nickname, now);
+      const identity = this.newPlayer(
+        nickname,
+        now,
+        'seated',
+        assignPlayerColor(this.usedColorIndexes()),
+      );
       this.attachPlayer(ws, attachment, identity);
 
       // Store the room and its first ticket together so a resumed connection
@@ -500,7 +512,12 @@ export class Room implements DurableObject {
       return;
     }
 
-    const identity = this.newPlayer(nickname, now, decision.role);
+    const identity = this.newPlayer(
+      nickname,
+      now,
+      decision.role,
+      assignPlayerColor(this.usedColorIndexes()),
+    );
     this.attachPlayer(ws, attachment, identity);
     const roomName = state.roomName;
     const token = await this.issueResumeToken(identity, now);
@@ -578,6 +595,9 @@ export class Room implements DurableObject {
       role,
       ready: role === 'seated' ? ticket.ready : false,
       joinedAt: ticket.joinedAt,
+      color:
+        ticket.color ??
+        assignPlayerColor(this.usedColorIndexes(ticket.playerId)),
     };
 
     this.attachPlayer(ws, attachment, identity);
@@ -597,6 +617,7 @@ export class Room implements DurableObject {
     nickname: string,
     now: number,
     role: PlayerRole = 'seated',
+    color = 0,
   ): ResumeIdentity {
     return {
       playerId: crypto.randomUUID(),
@@ -604,6 +625,7 @@ export class Room implements DurableObject {
       role,
       ready: false,
       joinedAt: now,
+      color,
     };
   }
 
@@ -619,7 +641,34 @@ export class Room implements DurableObject {
       role: identity.role,
       ready: identity.ready,
       joinedAt: identity.joinedAt,
+      color: identity.color,
     } satisfies SocketAttachment);
+  }
+
+  /**
+   * Colors already held by connected players and by every live resume ticket.
+   * A disconnected player keeps their color until the ticket expires or they
+   * leave explicitly, so the same seat always comes back to the same color.
+   */
+  private usedColorIndexes(exceptPlayerId?: string): number[] {
+    const indexes: number[] = [];
+
+    for (const member of this.currentMembers()) {
+      if (
+        member.playerId !== exceptPlayerId &&
+        member.color !== undefined
+      ) {
+        indexes.push(member.color);
+      }
+    }
+
+    for (const ticket of this.state?.resumeTickets ?? []) {
+      if (ticket.playerId !== exceptPlayerId && ticket.color !== undefined) {
+        indexes.push(ticket.color);
+      }
+    }
+
+    return indexes;
   }
 
   /** Persist a token before telling the client it exists. */
@@ -841,11 +890,45 @@ export class Room implements DurableObject {
       return;
     }
 
+    const answer = decision.round.answers?.[attachment.playerId];
+    const correctOptionId =
+      state.runPlan?.rounds[decision.round.index]?.memeId;
+
+    if (answer !== undefined && correctOptionId !== undefined) {
+      this.broadcastAnswerDot({
+        type: 'answer-dot',
+        roundIndex: decision.round.index,
+        playerId: attachment.playerId,
+        elapsedMs: answer.elapsedMs,
+        correct: answer.optionId === correctOptionId,
+      });
+    }
+
     if (
       hasEveryConnectedSeatAnswered(decision.round, this.currentMembers())
     ) {
       await this.endRound(now);
     }
+  }
+
+  /** One small broadcast per accepted answer; no option id ever leaves here. */
+  private broadcastAnswerDot(message: AnswerDotMessage): void {
+    this.sendToJoined(JSON.stringify(message));
+  }
+
+  /** The dots that already happened in the current round, for a reconnect. */
+  private currentRoundAnswerDots(): RoundAnswerDot[] {
+    const state = this.state;
+    const round = state?.round;
+
+    if (state === null || round === undefined) {
+      return [];
+    }
+
+    return roundAnswerDots(
+      round,
+      state.runPlan?.rounds[round.index]?.memeId ?? '',
+    );
   }
 
   /**
@@ -1238,6 +1321,7 @@ export class Room implements DurableObject {
         roomPhase(this.state),
         this.state?.round?.index ?? 0,
         buildLeaderboard(this.state?.scores ?? {}),
+        this.currentRoundAnswerDots(),
       ),
     };
 

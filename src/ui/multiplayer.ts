@@ -11,6 +11,7 @@ import {
   RoomConnection,
 } from '../multiplayer/client';
 import { MP_SERVER_URL } from '../multiplayer/config';
+import type { RoundAnswerDot } from '../multiplayer/protocol';
 import { RemoteRunAdapter, type RemoteRunView } from '../multiplayer/run';
 import { renderMultiplayerScreen } from '../multiplayer/screens';
 import {
@@ -100,6 +101,7 @@ export function mountMultiplayer({
   let copyStatus: string | null = null;
   let serverOffsetMs = 0;
   let resumeRoundIndex = 0;
+  let resumeAnswerDots: RoundAnswerDot[] = [];
   let remote: RemoteRunAdapter | null = null;
   let remoteMediaError: MediaErrorInfo | null = null;
   let renderedKey: string | null = null;
@@ -110,6 +112,7 @@ export function mountMultiplayer({
 
   const resetRemote = (): void => {
     remote = null;
+    resumeAnswerDots = [];
     remoteMediaError = null;
     renderedKey = null;
     clipReadyRound = -1;
@@ -294,6 +297,7 @@ export function mountMultiplayer({
             canAnswer: state.role === 'seated',
             spectator: state.role !== 'seated',
             localPlayerId: state.playerId,
+            members: state.members,
           });
         }
 
@@ -406,6 +410,9 @@ export function mountMultiplayer({
             serverOffsetMs = message.snapshot.serverTime - now();
             resumeRoundIndex = message.snapshot.roundIndex;
             resetRemote();
+            resumeAnswerDots = (message.snapshot.answerDots ?? []).map(
+              (dot) => ({ ...dot }),
+            );
           }
 
           if (message.type === 'run-plan') {
@@ -415,6 +422,7 @@ export function mountMultiplayer({
               localPlayerId: state.playerId ?? '',
               serverOffsetMs,
               initialRoundIndex: resumeRoundIndex,
+              initialAnswerDots: resumeAnswerDots,
             });
             remoteMediaError = null;
             renderedKey = null;
@@ -424,6 +432,7 @@ export function mountMultiplayer({
             finishedRendered = false;
             prefetchedRounds.clear();
             prefetchRound(resumeRoundIndex);
+            resumeAnswerDots = [];
           } else if (message.type === 'round-wait' && remote !== null) {
             const changed = remote.currentIndex !== message.roundIndex;
             roundWaitSeen = true;
@@ -441,6 +450,8 @@ export function mountMultiplayer({
             roundWaitSeen = true;
             remote.applyRoundStart(message);
             prefetchRound(message.roundIndex + 1);
+          } else if (message.type === 'answer-dot' && remote !== null) {
+            remote.applyAnswerDot(message);
           } else if (message.type === 'round-reveal' && remote !== null) {
             roundWaitSeen = true;
             remote.applyRoundReveal(message);

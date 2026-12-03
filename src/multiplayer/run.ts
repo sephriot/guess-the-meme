@@ -1,9 +1,11 @@
 import { ROUND_MS } from '../config';
 import type { Meme } from '../types';
 import type {
+  AnswerDotMessage,
   AnswerMessage,
   LeaderboardEntry,
   PlayerRoundResult,
+  RoundAnswerDot,
   RoundOption,
   RoundRevealMessage,
   RoundStartMessage,
@@ -45,6 +47,8 @@ export interface RemoteRunView {
   roundStartedAt: number | null;
   leaderboard: LeaderboardEntry[];
   firstCorrectPlayerId: string | null;
+  /** Accepted answer markers for the current round only. */
+  answerDots: RoundAnswerDot[];
 }
 
 export interface RemoteRunOptions {
@@ -55,6 +59,8 @@ export interface RemoteRunOptions {
   serverOffsetMs: number;
   /** A reconnect can resume in the middle of the run. */
   initialRoundIndex?: number;
+  /** Dots already present in the current round when a client reconnects. */
+  initialAnswerDots?: readonly RoundAnswerDot[];
 }
 
 function clampElapsed(elapsedMs: number): number {
@@ -106,18 +112,26 @@ export class RemoteRunAdapter {
 
   private leaderboard: LeaderboardEntry[] = [];
 
+  private answerDots: RoundAnswerDot[] = [];
+
   constructor({
     plan,
     memes,
     localPlayerId,
     serverOffsetMs,
     initialRoundIndex = 0,
+    initialAnswerDots = [],
   }: RemoteRunOptions) {
     this.plan = plan;
     this.catalog = new Map(memes.map((meme) => [meme.id, meme]));
     this.localPlayerId = localPlayerId;
     this.serverOffsetMs = Number.isFinite(serverOffsetMs) ? serverOffsetMs : 0;
     this.index = clampIndex(initialRoundIndex, plan.rounds.length);
+    this.answerDots = initialAnswerDots.map((dot) => ({
+      playerId: dot.playerId,
+      elapsedMs: clampElapsed(dot.elapsedMs),
+      correct: dot.correct === true,
+    }));
   }
 
   get planRounds(): readonly RunPlanRound[] {
@@ -159,6 +173,7 @@ export class RemoteRunAdapter {
     this.roundStartedAt = null;
     this.selectedOptionId = null;
     this.reveal = null;
+    this.answerDots = [];
   }
 
   /** The server opens the official clock. The client never starts a round. */
@@ -177,9 +192,15 @@ export class RemoteRunAdapter {
 
     if (message.roundIndex === this.index && this.phase === 'playing') {
       // A reconnect can repeat the same official start. Keep the submitted
-      // answer, but refresh the clock from the server's value.
+      // answer and the dots already rendered for this round.
       this.roundStartedAt = message.roundStartedAt;
       return;
+    }
+
+    // A start for a later round always begins with an empty dot track, even if
+    // a test or a future server path skips the preceding round-wait message.
+    if (message.roundIndex > this.index) {
+      this.answerDots = [];
     }
 
     this.index = clampIndex(message.roundIndex, this.plan.rounds.length);
@@ -187,6 +208,31 @@ export class RemoteRunAdapter {
     this.roundStartedAt = message.roundStartedAt;
     this.selectedOptionId = null;
     this.reveal = null;
+  }
+
+  /**
+   * Record one accepted answer marker for the current round. Duplicate frames
+   * and markers for another round are ignored, so a reconnect cannot double
+   * draw a dot or leak a dot into the next round.
+   */
+  applyAnswerDot(message: AnswerDotMessage): void {
+    if (this.phase === 'finished' || message.roundIndex !== this.index) {
+      return;
+    }
+
+    if (
+      typeof message.playerId !== 'string' ||
+      message.playerId.length === 0 ||
+      this.answerDots.some((dot) => dot.playerId === message.playerId)
+    ) {
+      return;
+    }
+
+    this.answerDots.push({
+      playerId: message.playerId,
+      elapsedMs: clampElapsed(message.elapsedMs),
+      correct: message.correct === true,
+    });
   }
 
   /** Only an official reveal may show the answer and the result overlay. */
@@ -209,6 +255,7 @@ export class RemoteRunAdapter {
     this.phase = 'finished';
     this.leaderboard = message.leaderboard;
     this.reveal = null;
+    this.answerDots = [];
   }
 
   /**
@@ -248,6 +295,7 @@ export class RemoteRunAdapter {
         roundStartedAt: this.roundStartedAt,
         leaderboard: [...this.leaderboard],
         firstCorrectPlayerId: null,
+        answerDots: [],
       };
     }
 
@@ -280,6 +328,7 @@ export class RemoteRunAdapter {
       roundStartedAt: startedAt,
       leaderboard: [...this.leaderboard],
       firstCorrectPlayerId: this.reveal?.firstCorrectPlayerId ?? null,
+      answerDots: [...this.answerDots],
     };
   }
 

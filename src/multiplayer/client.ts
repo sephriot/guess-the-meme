@@ -68,6 +68,7 @@ const SERVER_MESSAGE_TYPES = new Set([
   'round-wait',
   'round-start',
   'round-reveal',
+  'answer-dot',
   'run-end',
   'error',
   'state',

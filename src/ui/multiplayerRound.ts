@@ -1,8 +1,10 @@
+import { ROUND_MS } from '../config';
 import type { OptionTuple } from '../game/distractors';
 import type {
   LeaderboardEntry,
   LobbyMember,
   PlayerRole,
+  RoundAnswerDot,
 } from '../multiplayer/protocol';
 import type { RemoteRunView } from '../multiplayer/run';
 import type { MediaErrorInfo } from './media';
@@ -13,6 +15,8 @@ export interface MultiplayerRoundScreenOptions {
   canAnswer: boolean;
   spectator: boolean;
   localPlayerId?: string | null;
+  /** The room members, used for dot colors, names, and accessible labels. */
+  members?: readonly LobbyMember[];
 }
 
 export interface MultiplayerResultsOptions {
@@ -38,6 +42,15 @@ function escapeHtml(value: string): string {
 
 function formatScore(score: number): string {
   return score.toLocaleString('en-US');
+}
+
+/** A small stable swatch shown beside every nickname in a table or lobby. */
+function renderColorSwatch(color: string | undefined): string {
+  if (color === undefined || color.length === 0) {
+    return '';
+  }
+
+  return `<span class="color-swatch" style="--swatch-color: ${escapeHtml(color)}" aria-hidden="true"></span>`;
 }
 
 /**
@@ -69,7 +82,7 @@ function renderLeaderboard(
       return `
         <li class="mp-table__row${isLocal ? ' mp-table__row--you' : ''}">
           <span class="mp-table__rank">${index + 1}</span>
-          <span class="mp-table__name">${escapeHtml(entry.nickname)}${you}</span>
+          <span class="mp-table__name">${renderColorSwatch(entry.color)}${escapeHtml(entry.nickname)}${you}</span>
           <span class="mp-table__correct" title="${entry.correctCount} correct">${entry.correctCount}</span>
           <span class="mp-table__score">${formatScore(entry.score)}</span>
         </li>
@@ -106,6 +119,79 @@ function renderRevealDetails(
       : `<p class="mp-table__first">First correct: <strong>${escapeHtml(firstEntry.nickname)}</strong></p>`;
 
   return `${firstLine}${renderLeaderboard(view.leaderboard, localPlayerId)}`;
+}
+
+interface DotPlayer {
+  nickname: string;
+  color: string;
+}
+
+/**
+ * Build the lookup once per render. Lobby members carry the stable color; the
+ * leaderboard is the fallback for a player who already left the room.
+ */
+function dotPlayerLookup(
+  members: readonly LobbyMember[] | undefined,
+  leaderboard: readonly LeaderboardEntry[],
+): Map<string, DotPlayer> {
+  const lookup = new Map<string, DotPlayer>();
+
+  for (const entry of leaderboard) {
+    lookup.set(entry.playerId, {
+      nickname: entry.nickname,
+      color: entry.color ?? '#E6E6E6',
+    });
+  }
+
+  for (const member of members ?? []) {
+    lookup.set(member.playerId, {
+      nickname: member.nickname,
+      color: member.color ?? lookup.get(member.playerId)?.color ?? '#E6E6E6',
+    });
+  }
+
+  return lookup;
+}
+
+/** One dot per accepted answer, placed by its server-stamped elapsed time. */
+function renderAnswerDots(
+  dots: readonly RoundAnswerDot[],
+  localPlayerId: string | null | undefined,
+  members: readonly LobbyMember[] | undefined,
+  leaderboard: readonly LeaderboardEntry[],
+): string {
+  if (dots.length === 0) {
+    return '';
+  }
+
+  const lookup = dotPlayerLookup(members, leaderboard);
+
+  return dots
+    .map((dot) => {
+      const player = lookup.get(dot.playerId);
+      const nickname = player?.nickname ?? 'A player';
+      const color = player?.color ?? '#E6E6E6';
+      const percent = Math.min(
+        100,
+        Math.max(0, (dot.elapsedMs / ROUND_MS) * 100),
+      );
+      const left = `${Math.round(percent * 100) / 100}%`;
+      const local =
+        localPlayerId !== null &&
+        localPlayerId !== undefined &&
+        dot.playerId === localPlayerId;
+      const modifier = dot.correct
+        ? ' timer-dot--correct'
+        : ' timer-dot--wrong';
+      const localModifier = local ? ' timer-dot--local' : '';
+      const label = `${nickname} answered ${
+        dot.correct ? 'correctly' : 'incorrectly'
+      }`;
+      const playerId = escapeHtml(dot.playerId);
+
+      return `<span class="timer-dot${modifier}${localModifier}" style="left: ${left}; --dot-color: ${escapeHtml(color)}" data-dot-player-id="${playerId}"><span class="visually-hidden">${escapeHtml(label)}</span></span>`;
+    })
+    .join('');
 }
 
 /** The short timer label never wraps, so answering cannot move the stage. */
@@ -213,6 +299,12 @@ export function renderMultiplayerRoundScreen(
       view.phase === 'reveal'
         ? renderRevealDetails(view, localPlayerId)
         : '',
+    timerDots: renderAnswerDots(
+      view.answerDots,
+      localPlayerId,
+      options.members,
+      view.leaderboard,
+    ),
   });
 }
 
@@ -225,12 +317,16 @@ export function remoteRoundRenderKey(
   const table = view.leaderboard
     .map((entry) => `${entry.playerId}:${entry.score}:${entry.correctCount}`)
     .join(',');
+  const dots = view.answerDots
+    .map((dot) => `${dot.playerId}:${dot.elapsedMs}:${dot.correct}`)
+    .join(',');
 
   return [
     view.phase,
     view.roundIndex,
     round?.meme.id ?? '',
     round?.selectedOptionId ?? '',
+    dots,
     round?.result?.correct ?? '',
     round?.result?.score ?? '',
     view.firstCorrectPlayerId ?? '',

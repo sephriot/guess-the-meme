@@ -268,6 +268,75 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+/* The reserved multiplayer track keeps the header height stable before the
+   first answer arrives. Solo play never renders this track or these classes. */
+.timer-block--dots .timer {
+  height: 1.25rem;
+}
+
+.timer--dots {
+  position: relative;
+}
+
+.timer__dots {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.timer-dot {
+  --dot-color: #e6e6e6;
+  --dot-outline: #ef4444;
+  position: absolute;
+  top: 50%;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--dot-color);
+  outline: 2px solid var(--dot-outline);
+  outline-offset: 0;
+  transform: translate(-50%, -50%);
+}
+
+.timer-dot--correct {
+  --dot-outline: #22c55e;
+}
+
+.timer-dot--wrong {
+  --dot-outline: #ef4444;
+}
+
+.timer-dot--local {
+  width: 1rem;
+  height: 1rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.color-swatch {
+  --swatch-color: #e6e6e6;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 0.62rem;
+  height: 0.62rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: var(--swatch-color);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+  vertical-align: baseline;
+}
+
 .meme-stage {
   width: 100%;
   flex: 1 1 0;

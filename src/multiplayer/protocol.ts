@@ -65,6 +65,8 @@ export interface LobbyMember {
   role: PlayerRole;
   ready: boolean;
   connected: boolean;
+  /** Stable player color from the room palette, as a CSS hex value. */
+  color?: string;
 }
 
 export interface LeaderboardEntry {
@@ -73,6 +75,8 @@ export interface LeaderboardEntry {
   score: number;
   correctCount: number;
   joinedAt: number;
+  /** Stable player color from the room palette, as a CSS hex value. */
+  color?: string;
 }
 
 export interface RoundOption {
@@ -95,6 +99,13 @@ export interface RunPlan {
   rounds: RunPlanRound[];
 }
 
+/** A marker for one accepted answer on the current round's timer bar. */
+export interface RoundAnswerDot {
+  playerId: string;
+  elapsedMs: number;
+  correct: boolean;
+}
+
 export interface RoomSnapshot {
   roomName: string;
   phase: RoomPhase;
@@ -102,6 +113,11 @@ export interface RoomSnapshot {
   roundIndex: number;
   members: LobbyMember[];
   leaderboard: LeaderboardEntry[];
+  /**
+   * Every accepted answer in the current round, so a reconnecting or late
+   * client can draw the dots without one extra message per answer.
+   */
+  answerDots?: RoundAnswerDot[];
 }
 
 export interface WelcomeMessage {
@@ -163,6 +179,18 @@ export interface RoundRevealMessage {
   leaderboard: LeaderboardEntry[];
 }
 
+/**
+ * One accepted answer. It deliberately carries no option id: only the answer
+ * time and whether it was correct are shared with the room.
+ */
+export interface AnswerDotMessage {
+  type: 'answer-dot';
+  roundIndex: number;
+  playerId: string;
+  elapsedMs: number;
+  correct: boolean;
+}
+
 export interface RunEndMessage {
   type: 'run-end';
   leaderboard: LeaderboardEntry[];
@@ -197,6 +225,7 @@ export type ServerMessage =
   | RoundWaitMessage
   | RoundStartMessage
   | RoundRevealMessage
+  | AnswerDotMessage
   | RunEndMessage
   | ErrorMessage
   | StateMessage;
