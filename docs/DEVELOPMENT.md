@@ -1,6 +1,6 @@
 # Development
 
-Technical details for running, building, and deploying Guess the Meme. For the game itself see [README](../README.md); for product specs see [ROADMAP](../ROADMAP.md); for content rules see [CONTENT](../CONTENT.md).
+Technical details for running, building, and deploying Guess the Meme. For the game itself see [README](../README.md); for the product roadmap see [ROADMAP](../ROADMAP.md); for content rules see [CONTENT](../CONTENT.md).
 
 ## Requirements
 

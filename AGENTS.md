@@ -1,44 +1,43 @@
-# Agent conventions (OpenCode and others)
+# Agent conventions
 
-You are implementing **Guess the Meme** from the GitHub issues, following [`ROADMAP.md`](./ROADMAP.md). All documentation and all game UI, button labels, and meme names are in English.
+You are working on **Guess the Meme**. Follow [`ROADMAP.md`](./ROADMAP.md) for product direction. All documentation and all game UI, button labels, and meme names are in English.
 
 ## How to pick work
 
-1. Take **one** open issue at a time, in order: M0.1 → M0.2 → … → M4.3.
+1. Take **one** open issue at a time.
 2. Stay inside the file list in that issue. Do not refactor neighbors “while you are here.”
 3. Do not close an issue until its acceptance criteria are met and `npm test` plus `npm run build` pass (once those scripts exist).
-4. Never delete or overwrite `ROADMAP.md` or this file. Keep `README.md` extremely short (abstract, how the game works, live link, license, links to docs); put every technical detail (setup, API key, tests, build, deploy) in `docs/DEVELOPMENT.md`.
+4. Never delete or overwrite `ROADMAP.md` or this file. Keep `README.md` extremely short (abstract, how the game works, live link, license, links to docs). Put product direction in `ROADMAP.md` and every technical detail (setup, API key, tests, build, deploy) in `docs/DEVELOPMENT.md`.
 
 ## Product constraints (do not change without a new issue)
 
-- Single-player only in v1. No backend, no multiplayer, no extra framework (no React/Vue/Svelte, no Tailwind).
-- Stack: Vite + TypeScript (`strict`), vanilla TS + plain CSS, Vitest for pure logic.
-- `ROUNDS_PER_GAME = 12`, `ROUND_MS = 10_000`, scoring and blur as in `ROADMAP.md` §5.
-- `src/game/*` must stay DOM-free (inject `nowMs`; do not call `Date.now()` inside the engine).
-- English UI only. SFW memes only (`sfw: true` required in the loader).
-- Prefer `<video>` + Giphy MP4 and CSS `filter: blur(...)`, not raw GIF files.
+- Single-player only in the current version. No backend, no multiplayer, no extra UI framework.
+- A run is 12 rounds of 10 seconds. Scoring, blur, and other constants live in `src/config.ts`.
+- `src/game/*` must stay free of the DOM (inject a clock; do not call `Date.now()` inside the engine).
+- English UI only. Safe-for-work memes only (`sfw: true` required in the loader).
+- Prefer a video element with a Giphy MP4 and a CSS blur, not raw GIF files.
 
 ## Secrets and media (hard rules)
 
-- The Giphy key is read only from `import.meta.env.VITE_GIPHY_API_KEY`.
-- Local dev: `.env.local` (gitignored). CI: repository secret `VITE_GIPHY_API_KEY` passed into the build step.
+- The Giphy key, if present, is read only from `import.meta.env.VITE_GIPHY_API_KEY`. Playback normally uses a direct media URL and does not need a key.
+- Local dev: `.env.local` (gitignored). CI may pass `VITE_GIPHY_API_KEY` into the build as an optional fallback.
 - **Never** commit `.env*`, hardcode the key, print it, or log full Giphy URLs (they may contain `api_key`).
-- **Never** download, cache, or commit Giphy/Klipy/Know Your Meme/Imgflip/Reddit media into the repo or the Pages artifact.
-- **Never** scrape Know Your Meme. A manual `kymUrl` link in JSON is fine.
+- **Never** download, cache, or commit third-party meme media into the repo or the production build.
+- **Never** scrape Know Your Meme. A manual `kymUrl` link in the data file is fine.
 
 ## Data
 
-- Curated file: `data/memes.json`, schema in `ROADMAP.md` §4.
-- Do not invent Giphy IDs. If an ID is unknown, leave a `TODO` and say so in the PR. A wrong clip is worse than a placeholder.
-- Distractors are other names from our database (tag overlap), never free-typed lookalikes.
+- Curated file: `data/memes.json`. The field list is described in [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md).
+- Do not invent Giphy IDs. If an ID is unknown, leave a `TODO` and say so in the pull request. A wrong clip is worse than a placeholder.
+- Wrong answers are other names from our database (prefer shared tags), never free-typed lookalikes.
 
 ## Language (hard rule)
 
 - **All repository content must be English** — docs, code comments, test names, UI strings, commit messages, pull requests, and GitHub issues.
-- Do not add Polish (or any other language) text. Proper names such as Jakub Wójtowicz may keep their original spelling.
+- Do not add Polish or any other language. Proper names may keep their original spelling.
 
 ## Git
 
 - Small, focused commits. Do not force-push `main`.
 - Do not add dependencies “just in case.”
-- Pull requests (or commits, if you were asked to land on `main`) must include the issue ID, e.g. `M0.2 scaffold Vite + TypeScript (#2)`.
+- Pull requests (or commits, if you were asked to land on `main`) must include the issue ID when there is one, for example `Fit the game to one viewport (#16)`.

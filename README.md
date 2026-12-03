@@ -13,7 +13,7 @@ A single-player web game: a meme clip starts heavily blurred and sharpens over 1
 
 ## Docs
 
-- [ROADMAP.md](./ROADMAP.md) — product roadmap and specs.
+- [ROADMAP.md](./ROADMAP.md) — product vision, principles, and what is next.
 - [AGENTS.md](./AGENTS.md) — conventions for coding agents.
 - [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) — setup, API key, adding memes, tests, build, deploy, known limits.
 - [CONTENT.md](./CONTENT.md) — SFW content policy and media rules.
