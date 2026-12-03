@@ -1,11 +1,7 @@
 import { ROUND_MS } from '../../../src/config';
-import type {
-  LeaderboardEntry,
-  PlayerRoundResult,
-  RoundRevealMessage,
-  RunPlan,
-} from '../../../src/multiplayer/protocol';
 import type { RoomMember } from './state';
+
+export { buildRoundReveal } from './scoring';
 
 /** How long the room waits for seated clip signals before starting anyway. */
 export const CLIP_WAIT_TIMEOUT_MS = 5_000;
@@ -195,70 +191,4 @@ export function hasEveryConnectedSeatAnswered(
     connected.length > 0 &&
     connected.every((playerId) => round.answers?.[playerId] !== undefined)
   );
-}
-
-function roundPlayerIds(round: RoomRoundState): string[] {
-  const ids = [...round.participantIds];
-
-  for (const playerId of Object.keys(round.answers ?? {})) {
-    if (!ids.includes(playerId)) {
-      ids.push(playerId);
-    }
-  }
-
-  return ids;
-}
-
-/**
- * Build the one reveal every client receives after the lockstep end. Scoring
- * and the cumulative leaderboard belong to a later ticket, so every result
- * carries zero points for now.
- */
-export function buildRoundReveal(
-  plan: RunPlan,
-  round: RoomRoundState,
-): RoundRevealMessage {
-  const correctOptionId = plan.rounds[round.index]?.memeId ?? '';
-  const playerIds = roundPlayerIds(round);
-  const answers = round.answers ?? {};
-
-  const results: PlayerRoundResult[] = playerIds.map((playerId) => {
-    const answer = answers[playerId];
-    const optionId = answer?.optionId ?? null;
-
-    return {
-      playerId,
-      optionId,
-      correct: optionId !== null && optionId === correctOptionId,
-      score: 0,
-      elapsedMs: answer?.elapsedMs ?? ROUND_MS,
-    };
-  });
-
-  const firstCorrectPlayerId =
-    playerIds
-      .filter((playerId) => {
-        const answer = answers[playerId];
-        return answer !== undefined && answer.optionId === correctOptionId;
-      })
-      .sort((left, right) => {
-        const leftAnswer = answers[left];
-        const rightAnswer = answers[right];
-
-        return (
-          leftAnswer.receivedAt - rightAnswer.receivedAt ||
-          playerIds.indexOf(left) - playerIds.indexOf(right)
-        );
-      })[0] ?? null;
-
-  const leaderboard: LeaderboardEntry[] = [];
-
-  return {
-    type: 'round-reveal',
-    roundIndex: round.index,
-    correctOptionId,
-    firstCorrectPlayerId,
-    results,
-    leaderboard,
-  };
 }

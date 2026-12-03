@@ -1,4 +1,5 @@
 import type {
+  LeaderboardEntry,
   LobbyMember,
   LobbyMessage,
   PlayerRole,
@@ -7,6 +8,7 @@ import type {
   RoomSnapshot,
 } from '../../../src/multiplayer/protocol';
 import type { RoomRoundState } from './round';
+import type { ScoreTable } from './scoring';
 
 /** A room never seats more than this many players. */
 export const MAX_SEATED_PLAYERS = 8;
@@ -43,6 +45,8 @@ export interface RoomState {
   runPlan?: RunPlan;
   /** The persisted lockstep round, including the official clock and answers. */
   round?: RoomRoundState;
+  /** Cumulative run totals by player id; created when the run starts. */
+  scores?: ScoreTable;
   /** Set once the final reveal has been sent. */
   runEndedAt?: number;
   /** Short-lived tokens that keep seats reserved across a disconnect. */
@@ -56,6 +60,8 @@ export interface RoomMember {
   role: PlayerRole;
   ready: boolean;
   connected: boolean;
+  /** Server join time, used for leaderboard and first-correct tie-breaks. */
+  joinedAt?: number;
 }
 
 export type RoomDecision =
@@ -222,6 +228,7 @@ export function buildRoomSnapshot(
   serverTime: number,
   phase: RoomPhase = 'lobby',
   roundIndex = 0,
+  leaderboard: LeaderboardEntry[] = [],
 ): RoomSnapshot {
   return {
     roomName,
@@ -229,6 +236,6 @@ export function buildRoomSnapshot(
     serverTime,
     roundIndex,
     members: members.map(toLobbyMember),
-    leaderboard: [],
+    leaderboard: leaderboard.map((entry) => ({ ...entry })),
   };
 }

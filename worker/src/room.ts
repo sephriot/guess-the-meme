@@ -17,7 +17,6 @@ import { decodeClientMessage } from './room/messages';
 import { normalizeRoomName } from './room/name';
 import { canChangeReady, shouldStartRun } from './room/ready';
 import {
-  buildRoundReveal,
   CLIP_WAIT_TIMEOUT_MS,
   createClipWaitRound,
   hasEveryConnectedSeatAnswered,
@@ -31,6 +30,12 @@ import {
   type RoomRoundState,
 } from './room/round';
 import { buildRunPlan } from './room/runPlan';
+import {
+  buildLeaderboard,
+  buildRoundReveal,
+  createScoreTable,
+  scoreRound,
+} from './room/scoring';
 import {
   findResumeTicket,
   pruneResumeTickets,
@@ -117,6 +122,7 @@ function memberFromAttachment(
     role: attachment.role === 'spectator' ? 'spectator' : 'seated',
     ready: attachment.ready === true,
     connected: true,
+    joinedAt: attachment.joinedAt ?? 0,
   };
 }
 
@@ -540,9 +546,15 @@ export class Room implements DurableObject {
     }
 
     const startedAt = Date.now();
+    const members = this.currentMembers();
     const plan = buildRunPlan(newRunSeed(), memes);
 
-    this.state = { ...this.state, runStartedAt: startedAt, runPlan: plan };
+    this.state = {
+      ...this.state,
+      runStartedAt: startedAt,
+      runPlan: plan,
+      scores: createScoreTable(members),
+    };
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
     this.broadcastRunPlan(plan);
     this.broadcastRunStarted(startedAt);
@@ -705,11 +717,14 @@ export class Room implements DurableObject {
       phase: 'reveal',
       endedAt: now,
     };
+    const currentScores =
+      state.scores ?? createScoreTable(this.currentMembers());
+    const scores = scoreRound(state.runPlan, round, currentScores);
 
-    this.state = { ...state, round };
+    this.state = { ...state, round, scores };
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
     this.sendToJoined(
-      JSON.stringify(buildRoundReveal(state.runPlan, round)),
+      JSON.stringify(buildRoundReveal(state.runPlan, round, scores)),
     );
     await this.scheduleAlarm(now + REVEAL_PAUSE_MS);
   }
@@ -747,15 +762,17 @@ export class Room implements DurableObject {
     this.state = { ...state, runEndedAt: now };
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
 
+    const leaderboard = buildLeaderboard(this.state.scores ?? {});
     const message: RunEndMessage = {
       type: 'run-end',
-      leaderboard: [],
+      leaderboard,
       lobby: buildRoomSnapshot(
         state.roomName,
         this.currentMembers(),
         now,
         'results',
         state.round?.index ?? 0,
+        leaderboard,
       ),
     };
 
@@ -868,6 +885,7 @@ export class Room implements DurableObject {
         Date.now(),
         roomPhase(this.state),
         this.state?.round?.index ?? 0,
+        buildLeaderboard(this.state?.scores ?? {}),
       ),
     };
 
@@ -916,7 +934,11 @@ export class Room implements DurableObject {
     }
 
     if (state.runPlan !== undefined) {
-      ws.send(JSON.stringify(buildRoundReveal(state.runPlan, round)));
+      ws.send(
+        JSON.stringify(
+          buildRoundReveal(state.runPlan, round, state.scores ?? {}),
+        ),
+      );
     }
   }
 
