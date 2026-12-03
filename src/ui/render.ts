@@ -1,6 +1,7 @@
 import { ROUND_MS } from '../config';
 import type { GameEngine } from '../game/engine';
 import type { Meme } from '../types';
+import { createMemeMediaPlayer, type MemeMediaPlayer } from './media';
 import { renderScreen, type GameSnapshot } from './screens';
 
 export type GameListener = (snapshot: GameSnapshot) => void;
@@ -87,6 +88,8 @@ class GameStore {
 
   private finishHandled = false;
 
+  private awaitingMedia = false;
+
   constructor(
     private readonly engine: GameEngine,
     private readonly memes: readonly Meme[],
@@ -116,27 +119,46 @@ class GameStore {
   play(): void {
     this.isNewHighScore = false;
     this.finishHandled = false;
-    this.engine.startGame(this.memes, this.now());
+    this.engine.startGame(this.memes);
+    this.awaitingMedia = true;
     this.emit();
   }
 
   answer(optionId: string): void {
+    if (this.awaitingMedia) {
+      return;
+    }
+
     this.engine.answer(optionId, this.now());
     this.emit();
   }
 
   next(): void {
-    this.engine.nextRound(this.now());
+    this.engine.nextRound();
+    this.awaitingMedia = this.engine.state === 'playing';
     this.emit();
   }
 
   tick(nowMs: number): void {
-    if (this.engine.state !== 'playing') {
+    if (this.engine.state !== 'playing' || this.awaitingMedia) {
       return;
     }
 
     this.engine.tick(nowMs);
     this.emit();
+  }
+
+  markMediaReady(nowMs: number): void {
+    if (!this.awaitingMedia) {
+      return;
+    }
+
+    this.awaitingMedia = false;
+
+    if (this.engine.state === 'playing') {
+      this.engine.tick(nowMs);
+      this.emit();
+    }
   }
 
   private emit(): void {
@@ -252,6 +274,31 @@ export function mountGame({
     store.answer(option.id);
   };
 
+  const media: MemeMediaPlayer = createMemeMediaPlayer();
+
+  const syncMedia = (snapshot: GameSnapshot): void => {
+    const round = snapshot.round;
+    const isRound = snapshot.state === 'playing' || snapshot.state === 'reveal';
+    const stage = root.querySelector<HTMLElement>('[data-media-stage]');
+
+    if (!isRound || round === null || stage === null) {
+      media.unmount();
+      return;
+    }
+
+    media.mount({
+      container: stage,
+      meme: round.meme,
+      onReady: () => store.markMediaReady(now()),
+    });
+
+    if (snapshot.state === 'reveal') {
+      media.reveal();
+    } else {
+      media.setElapsed(round.elapsedMs);
+    }
+  };
+
   let renderedKey: string | null = null;
 
   const unsubscribe = store.subscribe((snapshot) => {
@@ -259,12 +306,14 @@ export function mountGame({
 
     if (key === renderedKey) {
       updateTimer(snapshot);
+      syncMedia(snapshot);
       return;
     }
 
     renderedKey = key;
     root.innerHTML = renderScreen(snapshot);
     updateTimer(snapshot);
+    syncMedia(snapshot);
   });
 
   root.addEventListener('click', handleClick);
@@ -277,6 +326,7 @@ export function mountGame({
       unsubscribe();
       root.removeEventListener('click', handleClick);
       window.removeEventListener('keydown', handleKeyDown);
+      media.unmount();
       root.innerHTML = '';
     },
   };

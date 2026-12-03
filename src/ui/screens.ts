@@ -145,11 +145,9 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
           <span class="timer__value" data-timer-text>${remainingSeconds}s</span>
         </div>
       </section>
-      <section class="meme-stage" aria-label="Meme video placeholder">
-        <div class="meme-stage__inner">
-          <span class="meme-stage__tag">Meme preview</span>
-          <p class="meme-stage__text">Placeholder media</p>
-          <p class="meme-stage__hint">The clip will appear here.</p>
+      <section class="meme-stage" aria-label="Meme clip">
+        <div class="meme-stage__frame" data-media-stage>
+          <p class="meme-stage__loading" data-media-loading>Loading clip…</p>
         </div>
       </section>
       <section class="answers" aria-label="Answer choices">
