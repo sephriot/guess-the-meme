@@ -5,7 +5,7 @@ Technical details for running, building, and deploying Guess the Meme. For the g
 ## Requirements
 
 - Node.js 20+ and npm.
-- A Giphy API key for local play. Get one at [developers.giphy.com](https://developers.giphy.com/).
+- No Giphy API key is required to play. A key is optional and only enables the API fallback described below.
 
 ## Local development
 
@@ -13,7 +13,7 @@ Technical details for running, building, and deploying Guess the Meme. For the g
 # 1. Install dependencies
 npm install
 
-# 2. Create .env.local in the repo root (never commit it) and add:
+# 2. (Optional) Create .env.local in the repo root (never commit it) and add:
 #    VITE_GIPHY_API_KEY=your_key_here
 
 # 3. Run the game locally
@@ -29,22 +29,32 @@ npm run build
 npm run preview
 ```
 
-`.env`, `.env.*`, and `*.local` are gitignored, so `.env.local` stays on your machine. The key is read only from `import.meta.env.VITE_GIPHY_API_KEY`; there is no hardcoded fallback. A missing key produces a readable error state in the UI, not a build failure.
+`.env`, `.env.*`, and `*.local` are gitignored, so `.env.local` stays on your machine. The key is read only from `import.meta.env.VITE_GIPHY_API_KEY`; there is no hardcoded fallback. The game plays clips without a key, and a missing key does not produce an error on the happy path or break the build.
 
-## Giphy API key
+## Optional Giphy API key (fallback)
 
-Giphy requires API and media requests from the **browser**, so the key is inlined into the client JavaScript at build time. **The key is public after the build by design:** anyone can inspect it in the deployed bundle. The Actions secret only keeps it out of git and CI logs; it cannot keep the key secret from players.
+Playback does **not** use the Giphy API. For each stored `giphyId` the game builds the public MP4 URL directly:
+
+```
+https://media.giphy.com/media/<giphyId>/giphy.mp4
+```
+
+That is a plain media request to `media.giphy.com`, so it needs no API key, makes no calls to `api.giphy.com`, and does not consume the beta key's request quota. Prefetching the next round uses the same direct URL to warm the browser cache.
+
+The API is only an optional fallback. If the direct URL fails to load, the game may call `fetchGifMp4Url` **once** for that round, and only when a key is configured. If the direct URL fails and there is no key, the round screen shows the key-missing error card. When the direct URL works, the key is irrelevant.
+
+If a key is configured, it is inlined into the client JavaScript at build time. **The key is public after the build by design:** anyone can inspect it in the deployed bundle. The Actions secret only keeps it out of git and CI logs; it cannot keep the key secret from players.
 
 | Environment | Where the key lives |
 |---|---|
-| Local | `.env.local` → `VITE_GIPHY_API_KEY` |
-| GitHub Pages build | repository Actions secret named `VITE_GIPHY_API_KEY`, passed as an env var to `npm run build` |
+| Local (optional) | `.env.local` → `VITE_GIPHY_API_KEY` |
+| GitHub Pages build (optional) | repository Actions secret named `VITE_GIPHY_API_KEY`, passed as an env var to `npm run build` |
 
-Do not echo the key in CI logs or issue comments, and never commit `.env*` files. If the key or the network is unavailable, the round screen shows an English error card instead of crashing, and the player can continue without a clip for zero points.
+Do not echo the key in CI logs or issue comments, and never commit `.env*` files. If the network is unavailable, the round screen shows an English error card instead of crashing, and the player can continue without a clip for zero points.
 
 ## Media
 
-We do **not** commit GIF files, MP4s, or any other media from Giphy (or similar APIs) to this repo. The repo holds a curated `data/memes.json` (English names, tags, Giphy IDs). The browser fetches the MP4 from Giphy at play time and shows the required “Powered by GIPHY” attribution. Media is never downloaded, cached, or bundled into the Pages artifact.
+We do **not** commit GIF files, MP4s, or any other media from Giphy (or similar APIs) to this repo. The repo holds a curated `data/memes.json` (English names, tags, Giphy IDs). The browser requests the direct MP4 from `media.giphy.com` at play time and shows the required “Powered by GIPHY” attribution. Media is never downloaded, cached, or bundled into the Pages artifact.
 
 Know Your Meme is never scraped; a manual `kymUrl` link in the data file is fine.
 

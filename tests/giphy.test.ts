@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchGifMp4Url, GiphyError } from '../src/data/giphy';
+import {
+  fetchGifMp4Url,
+  GiphyError,
+  prefetchGifMp4Url,
+  resolveGifMp4Url,
+} from '../src/data/giphy';
 
 const API_KEY = 'test-api-key';
+const DIRECT_MP4 = 'https://media.giphy.com/media/abc123/giphy.mp4';
 const FIXED_HEIGHT_MP4 =
   'https://media.giphy.com/media/abc123/giphy.mp4?cid=keep-this-query';
 const DOWNSIZED_MP4 =
@@ -18,12 +24,65 @@ function gifResponse(images: Record<string, unknown>): Response {
   return jsonResponse({ data: { images } });
 }
 
+function captureError(fn: () => unknown): unknown {
+  try {
+    fn();
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
-describe('fetchGifMp4Url', () => {
+describe('resolveGifMp4Url', () => {
+  it('builds the direct media URL without an API request', () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+
+    expect(resolveGifMp4Url('abc123')).toBe(DIRECT_MP4);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('trims whitespace and keeps safe ID characters', () => {
+    expect(resolveGifMp4Url('  Abc_123-xyz  ')).toBe(
+      'https://media.giphy.com/media/Abc_123-xyz/giphy.mp4',
+    );
+  });
+
+  it('throws a typed error when the Giphy ID is missing', () => {
+    expect(captureError(() => resolveGifMp4Url('   '))).toMatchObject({
+      name: 'GiphyError',
+      code: 'MISSING_ID',
+    });
+  });
+
+  it('throws a typed error for IDs with unsafe characters', () => {
+    for (const invalidId of ['../abc', 'abc/def', 'abc 123', 'abc?x=1']) {
+      expect(captureError(() => resolveGifMp4Url(invalidId))).toMatchObject({
+        name: 'GiphyError',
+        code: 'INVALID_ID',
+      });
+    }
+  });
+});
+
+describe('prefetchGifMp4Url', () => {
+  it('returns the direct URL and makes no API request', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+
+    await expect(prefetchGifMp4Url('abc123')).resolves.toBe(DIRECT_MP4);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('resolves to null for an invalid ID instead of throwing', async () => {
+    await expect(prefetchGifMp4Url('   ')).resolves.toBeNull();
+  });
+});
+
+describe('fetchGifMp4Url (optional fallback)', () => {
   it('prefers the fixed_height MP4 rendition without rewriting its query string', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       gifResponse({
@@ -95,6 +154,16 @@ describe('fetchGifMp4Url', () => {
     await expect(fetchGifMp4Url('   ', API_KEY)).rejects.toMatchObject({
       name: 'GiphyError',
       code: 'MISSING_ID',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('throws a typed error for an invalid Giphy ID', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+
+    await expect(fetchGifMp4Url('../abc', API_KEY)).rejects.toMatchObject({
+      name: 'GiphyError',
+      code: 'INVALID_ID',
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });

@@ -1,4 +1,10 @@
-import { fetchGifMp4Url, GiphyError, type GiphyErrorCode } from '../data/giphy';
+import {
+  fetchGifMp4Url,
+  GiphyError,
+  hasGiphyApiKey,
+  resolveGifMp4Url,
+  type GiphyErrorCode,
+} from '../data/giphy';
 import { blurForTime } from '../game/scoring';
 import type { Meme } from '../types';
 
@@ -37,6 +43,7 @@ const GIPHY_ERROR_CODES: Record<GiphyErrorCode, MediaErrorCode> = {
   RATE_LIMITED: 'RATE_LIMITED',
   NETWORK_ERROR: 'NETWORK_ERROR',
   MISSING_ID: 'MISSING_MEDIA',
+  INVALID_ID: 'MISSING_MEDIA',
   HTTP_ERROR: 'LOAD_FAILED',
   INVALID_RESPONSE: 'LOAD_FAILED',
   MISSING_MP4: 'LOAD_FAILED',
@@ -176,6 +183,10 @@ export class MemeMediaPlayer {
 
   private usingFallback = false;
 
+  private apiFallbackAttempted = false;
+
+  private apiFallbackPending = false;
+
   private onReady: (() => void) | null = null;
 
   private onError: ((error: MediaErrorInfo) => void) | null = null;
@@ -251,6 +262,8 @@ export class MemeMediaPlayer {
     this.revealed = false;
     this.errorReported = false;
     this.usingFallback = false;
+    this.apiFallbackAttempted = false;
+    this.apiFallbackPending = false;
     this.onReady = null;
     this.onError = null;
     this.loadingElement = null;
@@ -272,6 +285,7 @@ export class MemeMediaPlayer {
     this.errorReported = false;
     this.ready = false;
     this.revealed = false;
+    this.apiFallbackPending = false;
     this.clearFallback();
     this.setLoading(true);
     this.applyBlur(0);
@@ -287,6 +301,8 @@ export class MemeMediaPlayer {
     this.currentMeme = meme;
     this.currentMemeId = meme.id;
     this.usingFallback = false;
+    this.apiFallbackAttempted = false;
+    this.apiFallbackPending = false;
     this.errorReported = false;
     this.revealed = false;
     this.ready = false;
@@ -324,18 +340,7 @@ export class MemeMediaPlayer {
     };
 
     this.fallbackTimer = setTimeout(() => {
-      if (token !== this.loadToken || this.ready || this.errorReported) {
-        return;
-      }
-
-      if (this.hasReadyFrame()) {
-        this.markReady();
-        return;
-      }
-
-      const meme = this.currentMeme;
-      const fallbackAvailable = !this.usingFallback && meme !== null && hasLocalFallback(meme);
-      this.reportError(createMediaError('LOAD_FAILED', fallbackAvailable));
+      this.handleSourceFailure(token);
     }, MEDIA_LOAD_FALLBACK_MS);
 
     if (this.hasReadyFrame()) {
@@ -365,15 +370,11 @@ export class MemeMediaPlayer {
       return;
     }
 
-    fetchGifMp4Url(giphyId)
-      .then((url) => {
-        if (token === this.loadToken) {
-          this.startPlayback(url);
-        }
-      })
-      .catch((error: unknown) => {
-        this.fail(mediaErrorFromGiphy(error, fallbackAvailable), token);
-      });
+    try {
+      this.startPlayback(resolveGifMp4Url(giphyId));
+    } catch (error: unknown) {
+      this.fail(mediaErrorFromGiphy(error, fallbackAvailable), token);
+    }
   }
 
   private startPlayback(src: string): void {
@@ -410,18 +411,90 @@ export class MemeMediaPlayer {
     const meme = this.currentMeme;
     const src = this.video.getAttribute('src');
 
+    if (meme === null || src === null || src.length === 0) {
+      return;
+    }
+
+    this.handleSourceFailure(this.loadToken);
+  }
+
+  /**
+   * The direct MP4 URL is the primary source. Only when it fails do we try the
+   * Giphy API (once, and only if a key is configured), then report an error.
+   */
+  private handleSourceFailure(token: number): void {
+    const meme = this.currentMeme;
+
     if (
+      token !== this.loadToken ||
       meme === null ||
-      src === null ||
-      src.length === 0 ||
       this.ready ||
       this.errorReported
     ) {
       return;
     }
 
+    if (this.hasReadyFrame()) {
+      this.markReady();
+      return;
+    }
+
+    if (this.apiFallbackPending) {
+      return;
+    }
+
     const fallbackAvailable = !this.usingFallback && hasLocalFallback(meme);
+    const giphyId = meme.media.giphyId;
+    const canTryApi =
+      !this.usingFallback &&
+      meme.media.provider === 'giphy' &&
+      !this.apiFallbackAttempted &&
+      typeof giphyId === 'string' &&
+      giphyId.trim().length > 0;
+
+    if (canTryApi && giphyId !== undefined) {
+      this.apiFallbackAttempted = true;
+
+      if (!hasGiphyApiKey()) {
+        this.reportError(createMediaError('MISSING_API_KEY', fallbackAvailable));
+        return;
+      }
+
+      this.fetchApiFallback(giphyId, token, fallbackAvailable);
+      return;
+    }
+
     this.reportError(createMediaError('LOAD_FAILED', fallbackAvailable));
+  }
+
+  private fetchApiFallback(
+    giphyId: string,
+    token: number,
+    fallbackAvailable: boolean,
+  ): void {
+    this.clearFallbackTimer();
+    this.setLoading(true);
+    this.apiFallbackPending = true;
+
+    this.fallbackTimer = setTimeout(() => {
+      this.apiFallbackPending = false;
+      this.fail(createMediaError('LOAD_FAILED', fallbackAvailable), token);
+    }, MEDIA_LOAD_FALLBACK_MS);
+
+    fetchGifMp4Url(giphyId)
+      .then((url) => {
+        this.apiFallbackPending = false;
+
+        if (token !== this.loadToken || this.errorReported) {
+          return;
+        }
+
+        this.startPlayback(url);
+      })
+      .catch((error: unknown) => {
+        this.apiFallbackPending = false;
+        this.fail(mediaErrorFromGiphy(error, fallbackAvailable), token);
+      });
   }
 
   private reportError(error: MediaErrorInfo): void {
@@ -462,14 +535,18 @@ export class MemeMediaPlayer {
   }
 
   private clearLoadWatchers(): void {
-    if (this.fallbackTimer !== null) {
-      clearTimeout(this.fallbackTimer);
-      this.fallbackTimer = null;
-    }
+    this.clearFallbackTimer();
 
     if (this.loadCleanup !== null) {
       this.loadCleanup();
       this.loadCleanup = null;
+    }
+  }
+
+  private clearFallbackTimer(): void {
+    if (this.fallbackTimer !== null) {
+      clearTimeout(this.fallbackTimer);
+      this.fallbackTimer = null;
     }
   }
 
