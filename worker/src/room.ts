@@ -1,17 +1,35 @@
+import { ROUND_MS } from '../../src/config';
 import { memes } from '../../src/data/loadMemes';
 import type {
   ErrorCode,
   HelloMessage,
   PlayerRole,
+  RunEndMessage,
   RunPlan,
   RunPlanMessage,
   RunStartedMessage,
+  RoundStartMessage,
+  RoundWaitMessage,
   ServerMessage,
   WelcomeMessage,
 } from '../../src/multiplayer/protocol';
 import { decodeClientMessage } from './room/messages';
 import { normalizeRoomName } from './room/name';
 import { canChangeReady, shouldStartRun } from './room/ready';
+import {
+  buildRoundReveal,
+  CLIP_WAIT_TIMEOUT_MS,
+  createClipWaitRound,
+  hasEveryConnectedSeatAnswered,
+  isClipWaitComplete,
+  markClipReady,
+  recordAnswer,
+  REVEAL_PAUSE_MS,
+  roundDeadline,
+  startPlayingRound,
+  waitingSeatedPlayerIds,
+  type RoomRoundState,
+} from './room/round';
 import { buildRunPlan } from './room/runPlan';
 import {
   findResumeTicket,
@@ -192,6 +210,16 @@ export class Room implements DurableObject {
       return;
     }
 
+    if (decoded.type === 'clip-ready' || decoded.type === 'clip-failed') {
+      await this.handleClipSignal(ws, decoded.roundIndex, Date.now());
+      return;
+    }
+
+    if (decoded.type === 'answer') {
+      await this.handleAnswer(ws, decoded.optionId, Date.now());
+      return;
+    }
+
     if (decoded.type === 'leave') {
       await this.invalidateResumeToken(attachment.playerId);
       ws.close(1000, 'Left the room');
@@ -210,6 +238,40 @@ export class Room implements DurableObject {
   async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
     ws.close(1011, 'WebSocket error');
     await this.handleSocketGone(ws);
+  }
+
+  /**
+   * One alarm owns the official clock. It is the clip-wait timeout, the round
+   * deadline, or the reveal pause, depending on the persisted phase, so the
+   * object can hibernate between events instead of ticking every frame.
+   */
+  async alarm(): Promise<void> {
+    const round = this.state?.round;
+
+    if (this.state === null || round === undefined) {
+      return;
+    }
+
+    const now = Date.now();
+
+    if (round.phase === 'waiting') {
+      await this.startRound(now);
+      return;
+    }
+
+    if (round.phase === 'playing') {
+      const deadline = roundDeadline(round);
+
+      if (deadline !== null && now < deadline) {
+        await this.scheduleAlarm(deadline);
+        return;
+      }
+
+      await this.endRound(now);
+      return;
+    }
+
+    await this.advanceAfterReveal(now);
   }
 
   private async handleHello(
@@ -484,6 +546,25 @@ export class Room implements DurableObject {
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
     this.broadcastRunPlan(plan);
     this.broadcastRunStarted(startedAt);
+    await this.beginRound(0, startedAt);
+  }
+
+  /** Open the load wait for one round and schedule its short timeout alarm. */
+  private async beginRound(index: number, now: number): Promise<void> {
+    if (this.state === null || this.state.runPlan === undefined) {
+      return;
+    }
+
+    if (index >= this.state.runPlan.rounds.length) {
+      await this.endRun(now);
+      return;
+    }
+
+    const round = createClipWaitRound(index, this.currentMembers());
+    this.state = { ...this.state, round };
+    await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+    this.broadcastRoundWait(round);
+    await this.scheduleAlarm(now + CLIP_WAIT_TIMEOUT_MS);
   }
 
   private broadcastRunPlan(plan: RunPlan): void {
@@ -494,6 +575,248 @@ export class Room implements DurableObject {
   private broadcastRunStarted(startedAt: number): void {
     const message: RunStartedMessage = { type: 'run-started', startedAt };
     this.sendToJoined(JSON.stringify(message));
+  }
+
+  private async handleClipSignal(
+    ws: WebSocket,
+    roundIndex: number,
+    now: number,
+  ): Promise<void> {
+    const attachment = socketAttachment(ws);
+    const state = this.state;
+
+    if (
+      !isJoined(attachment) ||
+      state === null ||
+      state.round === undefined ||
+      attachment.role !== 'seated'
+    ) {
+      return;
+    }
+
+    if (
+      !Number.isInteger(roundIndex) ||
+      state.round.phase !== 'waiting' ||
+      state.round.index !== roundIndex
+    ) {
+      return;
+    }
+
+    const round = markClipReady(state.round, attachment.playerId);
+    if (round === state.round) {
+      return;
+    }
+
+    this.state = { ...state, round };
+    await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+
+    const waiting = waitingSeatedPlayerIds(round, this.currentMembers());
+    this.broadcastRoundWait(round, waiting);
+
+    if (waiting.length === 0) {
+      await this.startRound(now);
+    }
+  }
+
+  /** Start the official clock for all players at the same server time. */
+  private async startRound(now: number): Promise<void> {
+    const state = this.state;
+
+    if (state === null || state.round === undefined) {
+      return;
+    }
+
+    const round = startPlayingRound(state.round, now);
+    if (round === state.round) {
+      return;
+    }
+
+    this.state = { ...state, round };
+    await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+    this.broadcastRoundStart(round);
+    await this.scheduleAlarm(now + ROUND_MS);
+  }
+
+  private async handleAnswer(
+    ws: WebSocket,
+    optionId: string,
+    now: number,
+  ): Promise<void> {
+    const attachment = socketAttachment(ws);
+    const state = this.state;
+
+    if (
+      !isJoined(attachment) ||
+      state === null ||
+      state.round === undefined ||
+      attachment.role !== 'seated'
+    ) {
+      return;
+    }
+
+    if (typeof optionId !== 'string' || optionId.length === 0) {
+      return;
+    }
+
+    const decision = recordAnswer(
+      state.round,
+      attachment.playerId,
+      optionId,
+      now,
+    );
+
+    if (decision.status === 'ignored') {
+      return;
+    }
+
+    this.state = { ...state, round: decision.round };
+    await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+
+    if (decision.status === 'late') {
+      await this.endRound(now);
+      return;
+    }
+
+    if (
+      hasEveryConnectedSeatAnswered(decision.round, this.currentMembers())
+    ) {
+      await this.endRound(now);
+    }
+  }
+
+  /**
+   * The only path to a reveal. It runs when every connected seated player has
+   * answered or when the official timer expires, never from a client request.
+   */
+  private async endRound(now: number): Promise<void> {
+    const state = this.state;
+
+    if (
+      state === null ||
+      state.round === undefined ||
+      state.runPlan === undefined ||
+      state.round.phase !== 'playing'
+    ) {
+      return;
+    }
+
+    const round: RoomRoundState = {
+      ...state.round,
+      phase: 'reveal',
+      endedAt: now,
+    };
+
+    this.state = { ...state, round };
+    await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+    this.sendToJoined(
+      JSON.stringify(buildRoundReveal(state.runPlan, round)),
+    );
+    await this.scheduleAlarm(now + REVEAL_PAUSE_MS);
+  }
+
+  /** The reveal pause is server-owned too; only its alarm opens the next round. */
+  private async advanceAfterReveal(now: number): Promise<void> {
+    const state = this.state;
+
+    if (
+      state === null ||
+      state.round === undefined ||
+      state.runPlan === undefined ||
+      state.round.phase !== 'reveal'
+    ) {
+      return;
+    }
+
+    const nextIndex = state.round.index + 1;
+
+    if (nextIndex >= state.runPlan.rounds.length) {
+      await this.endRun(now);
+      return;
+    }
+
+    await this.beginRound(nextIndex, now);
+  }
+
+  private async endRun(now: number): Promise<void> {
+    const state = this.state;
+
+    if (state === null) {
+      return;
+    }
+
+    this.state = { ...state, runEndedAt: now };
+    await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+
+    const message: RunEndMessage = {
+      type: 'run-end',
+      leaderboard: [],
+      lobby: buildRoomSnapshot(
+        state.roomName,
+        this.currentMembers(),
+        now,
+        'results',
+        state.round?.index ?? 0,
+      ),
+    };
+
+    this.sendToJoined(JSON.stringify(message));
+    await this.clearAlarm();
+  }
+
+  private broadcastRoundWait(
+    round: RoomRoundState,
+    waitingPlayerIds = waitingSeatedPlayerIds(
+      round,
+      this.currentMembers(),
+    ),
+  ): void {
+    const message: RoundWaitMessage = {
+      type: 'round-wait',
+      roundIndex: round.index,
+      waitingPlayerIds,
+    };
+    this.sendToJoined(JSON.stringify(message));
+  }
+
+  private broadcastRoundStart(round: RoomRoundState): void {
+    const message: RoundStartMessage = {
+      type: 'round-start',
+      roundIndex: round.index,
+      roundStartedAt: round.startedAt ?? Date.now(),
+    };
+    this.sendToJoined(JSON.stringify(message));
+  }
+
+  private async scheduleAlarm(at: number): Promise<void> {
+    if (typeof this.ctx.storage.setAlarm === 'function') {
+      await this.ctx.storage.setAlarm(at);
+    }
+  }
+
+  private async clearAlarm(): Promise<void> {
+    if (typeof this.ctx.storage.deleteAlarm === 'function') {
+      await this.ctx.storage.deleteAlarm();
+    }
+  }
+
+  /** A drop can satisfy the clip wait or the all-answered rule right away. */
+  private async maybeAdvanceActiveRound(): Promise<void> {
+    const round = this.state?.round;
+
+    if (round === undefined) {
+      return;
+    }
+
+    const members = this.currentMembers();
+
+    if (isClipWaitComplete(round, members)) {
+      await this.startRound(Date.now());
+      return;
+    }
+
+    if (hasEveryConnectedSeatAnswered(round, members)) {
+      await this.endRound(Date.now());
+    }
   }
 
   /** One encoded frame is reused so every subscriber gets the same bytes. */
@@ -544,6 +867,7 @@ export class Room implements DurableObject {
         this.currentMembers(),
         Date.now(),
         roomPhase(this.state),
+        this.state?.round?.index ?? 0,
       ),
     };
 
@@ -557,6 +881,42 @@ export class Room implements DurableObject {
         plan: this.state.runPlan,
       };
       ws.send(JSON.stringify(message));
+    }
+
+    this.sendCurrentRoundState(ws);
+  }
+
+  /** A reconnect catches up on the current phase without replaying history. */
+  private sendCurrentRoundState(ws: WebSocket): void {
+    const state = this.state;
+    const round = state?.round;
+
+    if (state === null || round === undefined || state.runEndedAt !== undefined) {
+      return;
+    }
+
+    if (round.phase === 'waiting') {
+      const message: RoundWaitMessage = {
+        type: 'round-wait',
+        roundIndex: round.index,
+        waitingPlayerIds: waitingSeatedPlayerIds(round, this.currentMembers()),
+      };
+      ws.send(JSON.stringify(message));
+      return;
+    }
+
+    if (round.phase === 'playing') {
+      const message: RoundStartMessage = {
+        type: 'round-start',
+        roundIndex: round.index,
+        roundStartedAt: round.startedAt ?? Date.now(),
+      };
+      ws.send(JSON.stringify(message));
+      return;
+    }
+
+    if (state.runPlan !== undefined) {
+      ws.send(JSON.stringify(buildRoundReveal(state.runPlan, round)));
     }
   }
 
@@ -606,6 +966,7 @@ export class Room implements DurableObject {
     await this.releaseSocket(ws);
     this.broadcastLobby(ws);
     await this.maybeStartRun();
+    await this.maybeAdvanceActiveRound();
   }
 
   private async releaseSocket(ws: WebSocket): Promise<void> {
@@ -619,6 +980,7 @@ export class Room implements DurableObject {
     }
 
     this.state = null;
+    await this.clearAlarm();
     await this.ctx.storage.deleteAll();
   }
 }

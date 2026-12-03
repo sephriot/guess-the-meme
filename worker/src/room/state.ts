@@ -6,6 +6,7 @@ import type {
   RunPlan,
   RoomSnapshot,
 } from '../../../src/multiplayer/protocol';
+import type { RoomRoundState } from './round';
 
 /** A room never seats more than this many players. */
 export const MAX_SEATED_PLAYERS = 8;
@@ -40,6 +41,10 @@ export interface RoomState {
   runStartedAt?: number;
   /** The one official plan for the run, built by the server at start time. */
   runPlan?: RunPlan;
+  /** The persisted lockstep round, including the official clock and answers. */
+  round?: RoomRoundState;
+  /** Set once the final reveal has been sent. */
+  runEndedAt?: number;
   /** Short-lived tokens that keep seats reserved across a disconnect. */
   resumeTickets?: ResumeTicket[];
 }
@@ -186,9 +191,28 @@ export function buildLobbyMessage(
   };
 }
 
-/** A started room moves to the load phase until the run plan exists (MP2). */
+/** The snapshot phase follows the server-owned run and round state. */
 export function roomPhase(state: RoomState | null): RoomPhase {
-  return state?.runStartedAt === undefined ? 'lobby' : 'loading';
+  if (state === null || state.runStartedAt === undefined) {
+    return 'lobby';
+  }
+
+  if (state.runEndedAt !== undefined) {
+    return 'results';
+  }
+
+  if (state.round === undefined) {
+    return 'loading';
+  }
+
+  switch (state.round.phase) {
+    case 'waiting':
+      return 'loading';
+    case 'playing':
+      return 'round';
+    case 'reveal':
+      return 'reveal';
+  }
 }
 
 /** The snapshot carried by `welcome` and used by later reconnect paths. */
@@ -197,12 +221,13 @@ export function buildRoomSnapshot(
   members: readonly RoomMember[],
   serverTime: number,
   phase: RoomPhase = 'lobby',
+  roundIndex = 0,
 ): RoomSnapshot {
   return {
     roomName,
     phase,
     serverTime,
-    roundIndex: 0,
+    roundIndex,
     members: members.map(toLobbyMember),
     leaderboard: [],
   };
