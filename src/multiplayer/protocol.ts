@@ -78,6 +78,11 @@ export interface RunPlanRound {
   options: RoundOption[];
 }
 
+/**
+ * The server's one official plan for a run. `seed` is an unsigned 32-bit
+ * decimal string; the same seed and catalog reproduce these rounds and option
+ * order. Clients prefetch from it and never select or reshuffle on their own.
+ */
 export interface RunPlan {
   seed: string;
   rounds: RunPlanRound[];
@@ -114,8 +119,8 @@ export interface RunPlanMessage {
 }
 
 /**
- * Emitted the moment the last seated player becomes ready. A full run plan
- * arrives with the shared round work (MP2); for now this is the start signal.
+ * Emitted the moment the last seated player becomes ready. The server sends
+ * the matching `run-plan` first so every client can prefetch the same clips.
  */
 export interface RunStartedMessage {
   type: 'run-started';

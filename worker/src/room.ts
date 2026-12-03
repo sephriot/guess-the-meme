@@ -1,7 +1,10 @@
+import { memes } from '../../src/data/loadMemes';
 import type {
   ErrorCode,
   HelloMessage,
   PlayerRole,
+  RunPlan,
+  RunPlanMessage,
   RunStartedMessage,
   ServerMessage,
   WelcomeMessage,
@@ -9,6 +12,7 @@ import type {
 import { decodeClientMessage } from './room/messages';
 import { normalizeRoomName } from './room/name';
 import { canChangeReady, shouldStartRun } from './room/ready';
+import { buildRunPlan } from './room/runPlan';
 import {
   findResumeTicket,
   pruneResumeTickets,
@@ -37,6 +41,13 @@ const CLOSE_ROOM_EXISTS = 4001;
 const CLOSE_ROOM_NOT_FOUND = 4002;
 const CLOSE_ROOM_FULL = 4003;
 const CLOSE_INVALID_NAME = 4400;
+
+/** A fresh seed per run; rematches draw a new one just like a new room. */
+function newRunSeed(): number {
+  const words = new Uint32Array(1);
+  crypto.getRandomValues(words);
+  return words[0];
+}
 
 interface SocketAttachment {
   roomName: string;
@@ -467,15 +478,26 @@ export class Room implements DurableObject {
     }
 
     const startedAt = Date.now();
-    this.state = { ...this.state, runStartedAt: startedAt };
+    const plan = buildRunPlan(newRunSeed(), memes);
+
+    this.state = { ...this.state, runStartedAt: startedAt, runPlan: plan };
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+    this.broadcastRunPlan(plan);
     this.broadcastRunStarted(startedAt);
+  }
+
+  private broadcastRunPlan(plan: RunPlan): void {
+    const message: RunPlanMessage = { type: 'run-plan', plan };
+    this.sendToJoined(JSON.stringify(message));
   }
 
   private broadcastRunStarted(startedAt: number): void {
     const message: RunStartedMessage = { type: 'run-started', startedAt };
-    const encoded = JSON.stringify(message);
+    this.sendToJoined(JSON.stringify(message));
+  }
 
+  /** One encoded frame is reused so every subscriber gets the same bytes. */
+  private sendToJoined(encoded: string): void {
     for (const socket of this.ctx.getWebSockets()) {
       if (!isJoined(socketAttachment(socket))) {
         continue;
@@ -526,6 +548,16 @@ export class Room implements DurableObject {
     };
 
     ws.send(JSON.stringify(welcome));
+
+    // A subscriber that reconnects after the start still gets the stored plan
+    // before any round work arrives.
+    if (this.state?.runPlan !== undefined) {
+      const message: RunPlanMessage = {
+        type: 'run-plan',
+        plan: this.state.runPlan,
+      };
+      ws.send(JSON.stringify(message));
+    }
   }
 
   private broadcastLobby(except?: WebSocket): void {

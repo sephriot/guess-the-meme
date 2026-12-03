@@ -3,6 +3,7 @@ import type {
   LobbyMessage,
   PlayerRole,
   RoomPhase,
+  RunPlan,
   RoomSnapshot,
 } from '../../../src/multiplayer/protocol';
 
@@ -37,6 +38,8 @@ export interface RoomState {
   createdAt: number;
   /** Set once the all-ready start rule fires; ready messages are ignored after. */
   runStartedAt?: number;
+  /** The one official plan for the run, built by the server at start time. */
+  runPlan?: RunPlan;
   /** Short-lived tokens that keep seats reserved across a disconnect. */
   resumeTickets?: ResumeTicket[];
 }

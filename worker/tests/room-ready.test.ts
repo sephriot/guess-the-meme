@@ -188,7 +188,11 @@ describe('Room ready and auto-start', () => {
     await send(room, cyd, { type: 'ready' });
     await send(room, cyd, { type: 'unready' });
 
-    expect(latestLobby(ada)?.members.at(-1)?.ready).toBe(false);
+    const cydId = messagesOfType<WelcomeMessage>(cyd, 'welcome')[0].playerId;
+    expect(
+      latestLobby(ada)?.members.find((member) => member.playerId === cydId)
+        ?.ready,
+    ).toBe(false);
     expect(starts(ada)).toHaveLength(0);
 
     await send(room, bea, { type: 'ready' });
