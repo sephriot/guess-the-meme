@@ -1,4 +1,5 @@
 import type { OptionTuple } from '../game/distractors';
+import type { LeaderboardEntry } from '../multiplayer/protocol';
 import type { RemoteRunView } from '../multiplayer/run';
 import type { MediaErrorInfo } from './media';
 import { renderRoundScreen, type GameSnapshot } from './screens';
@@ -7,6 +8,98 @@ export interface MultiplayerRoundScreenOptions {
   mediaError: MediaErrorInfo | null;
   canAnswer: boolean;
   spectator: boolean;
+  localPlayerId?: string | null;
+}
+
+export interface MultiplayerResultsOptions {
+  localPlayerId?: string | null;
+}
+
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (character) => HTML_ESCAPES[character] ?? character,
+  );
+}
+
+function formatScore(score: number): string {
+  return score.toLocaleString('en-US');
+}
+
+/**
+ * The cumulative table is compact and scroll-free: rank, nickname, correct
+ * answers, and points. Long nicknames are clipped by CSS so rows never wrap
+ * and the overlay keeps the same height after every round.
+ */
+function renderLeaderboard(
+  entries: readonly LeaderboardEntry[],
+  localPlayerId: string | null | undefined,
+  options: { final?: boolean } = {},
+): string {
+  if (entries.length === 0) {
+    return '';
+  }
+
+  const modifier = options.final === true ? ' mp-table--final' : '';
+  const title = options.final === true ? 'Final ranking' : 'Leaderboard';
+  const rows = entries
+    .map((entry, index) => {
+      const isLocal =
+        localPlayerId !== null &&
+        localPlayerId !== undefined &&
+        entry.playerId === localPlayerId;
+      const you = isLocal
+        ? ' <span class="mp-table__you">You</span>'
+        : '';
+
+      return `
+        <li class="mp-table__row${isLocal ? ' mp-table__row--you' : ''}">
+          <span class="mp-table__rank">${index + 1}</span>
+          <span class="mp-table__name">${escapeHtml(entry.nickname)}${you}</span>
+          <span class="mp-table__correct" title="${entry.correctCount} correct">${entry.correctCount}</span>
+          <span class="mp-table__score">${formatScore(entry.score)}</span>
+        </li>
+      `;
+    })
+    .join('');
+
+  return `
+          <div class="mp-table${modifier}" data-leaderboard>
+            <p class="mp-table__title">${title}</p>
+            <ol class="mp-table__list" aria-label="${title}">
+              ${rows}
+            </ol>
+          </div>`;
+}
+
+/** The reveal names the fastest correct player from the server's table. */
+function renderRevealDetails(
+  view: RemoteRunView,
+  localPlayerId: string | null | undefined,
+): string {
+  if (view.leaderboard.length === 0) {
+    return '';
+  }
+
+  const first = view.firstCorrectPlayerId;
+  const firstEntry =
+    first === null
+      ? undefined
+      : view.leaderboard.find((entry) => entry.playerId === first);
+  const firstLine =
+    firstEntry === undefined
+      ? '<p class="mp-table__first">Nobody answered correctly this round.</p>'
+      : `<p class="mp-table__first">First correct: <strong>${escapeHtml(firstEntry.nickname)}</strong></p>`;
+
+  return `${firstLine}${renderLeaderboard(view.leaderboard, localPlayerId)}`;
 }
 
 /** The short timer label never wraps, so answering cannot move the stage. */
@@ -102,6 +195,7 @@ export function renderMultiplayerRoundScreen(
   const snapshot = remoteGameSnapshot(view, options.mediaError);
   const answered =
     view.round !== null && view.round.selectedOptionId !== null;
+  const localPlayerId = options.localPlayerId ?? null;
 
   return renderRoundScreen(snapshot, {
     mode: 'multiplayer',
@@ -109,6 +203,10 @@ export function renderMultiplayerRoundScreen(
       !options.canAnswer || view.phase !== 'playing' || answered,
     timerLabel: multiplayerTimerLabel(view),
     spectator: options.spectator,
+    revealDetails:
+      view.phase === 'reveal'
+        ? renderRevealDetails(view, localPlayerId)
+        : '',
   });
 }
 
@@ -118,6 +216,9 @@ export function remoteRoundRenderKey(
   mediaError: MediaErrorInfo | null,
 ): string {
   const round = view.round;
+  const table = view.leaderboard
+    .map((entry) => `${entry.playerId}:${entry.score}:${entry.correctCount}`)
+    .join(',');
 
   return [
     view.phase,
@@ -126,28 +227,35 @@ export function remoteRoundRenderKey(
     round?.selectedOptionId ?? '',
     round?.result?.correct ?? '',
     round?.result?.score ?? '',
+    view.firstCorrectPlayerId ?? '',
+    table,
     mediaError?.code ?? '',
     mediaError?.fallbackAvailable === true ? 'fallback' : '',
   ].join(':');
 }
 
-/**
- * The round screen is the whole shared run view. This small results screen is
- * only a placeholder until the leaderboard ticket; it stays in the same
- * one-viewport shell.
- */
-export function renderMultiplayerRunComplete(view: RemoteRunView): string {
+/** The final ranking comes straight from the server's `run-end` table. */
+export function renderMultiplayerRunComplete(
+  view: RemoteRunView,
+  options: MultiplayerResultsOptions = {},
+): string {
   const progress =
     view.totalRounds === 1
       ? 'The round is finished.'
       : `All ${view.totalRounds} rounds are finished.`;
+  const table = renderLeaderboard(
+    view.leaderboard,
+    options.localPlayerId ?? null,
+    { final: true },
+  );
 
   return `
-    <main class="screen screen--multiplayer">
-      <section class="panel panel--multiplayer panel--centered">
-        <p class="eyebrow">Room</p>
+    <main class="screen screen--multiplayer screen--results">
+      <section class="panel panel--multiplayer panel--centered panel--results">
+        <p class="eyebrow">Final results</p>
         <h1 class="title title--compact">Run complete</h1>
-        <p class="mp-lead">${progress} Play solo or leave the room.</p>
+        <p class="mp-lead">${progress}</p>
+        ${table}
         <div class="mp-actions">
           <button type="button" class="button button--primary" data-action="play-solo">
             Play solo

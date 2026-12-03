@@ -26,6 +26,8 @@ export interface RoundScreenOptions {
   answersDisabled?: boolean;
   timerLabel?: string;
   spectator?: boolean;
+  /** Extra reveal content, already escaped, for the multiplayer leaderboard. */
+  revealDetails?: string;
 }
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -178,16 +180,13 @@ export function renderRoundScreen(
     if (isMultiplayer && screenOptions.spectator === true) {
       headline = 'Round over';
     } else if (round.correct) {
-      headline =
-        isMultiplayer && round.score <= 0
-          ? 'Correct!'
-          : `Correct! +${formatScore(round.score)} points`;
+      headline = `Correct! +${formatScore(round.score)} points`;
     } else if (mediaSkipped) {
       headline = 'Clip unavailable. +0 points';
     } else if (isMultiplayer && round.timedOut) {
-      headline = "Time's up!";
+      headline = "Time's up! +0 points";
     } else if (isMultiplayer) {
-      headline = 'Not quite.';
+      headline = 'Not quite. +0 points';
     } else if (round.timedOut) {
       headline = "Time's up! +0 points";
     } else {
@@ -199,6 +198,7 @@ export function renderRoundScreen(
     const hint = isMultiplayer
       ? 'The room starts the following round automatically.'
       : 'Tap the clip or press Enter to continue';
+    const revealDetails = screenOptions.revealDetails ?? '';
     const cardModifier =
       isMultiplayer && screenOptions.spectator === true
         ? ''
@@ -210,7 +210,7 @@ export function renderRoundScreen(
       <div class="reveal-overlay${overlayModifier}"${overlayAction} aria-live="polite">
         <div class="reveal-overlay__card${cardModifier}">
           <p class="reveal-overlay__headline">${headline}</p>
-          <p class="reveal-overlay__answer">The answer was <strong>${escapeHtml(round.meme.name)}</strong>.</p>
+          <p class="reveal-overlay__answer">The answer was <strong>${escapeHtml(round.meme.name)}</strong>.</p>${revealDetails}
           <p class="reveal-overlay__hint">${hint}</p>
         </div>
       </div>

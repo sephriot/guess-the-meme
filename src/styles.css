@@ -534,12 +534,14 @@ button {
 
 .reveal-overlay__card {
   width: min(100%, 32rem);
+  max-height: 100%;
   padding: clamp(0.5rem, 1.8vw, 1rem) clamp(0.75rem, 2.2vw, 1.5rem);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 1rem;
   background: rgba(12, 12, 20, 0.92);
   box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.5);
   text-align: center;
+  overflow: hidden;
   backdrop-filter: blur(6px);
 }
 
@@ -580,6 +582,111 @@ button {
   color: var(--muted);
   font-size: clamp(0.6875rem, 1.6vw, 0.75rem);
   letter-spacing: 0.02em;
+}
+
+.mp-table {
+  width: 100%;
+  margin-top: 0.35rem;
+  text-align: left;
+}
+
+.mp-table__title {
+  margin: 0 0 0.18rem;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.mp-table__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.mp-table__row {
+  display: grid;
+  grid-template-columns: 1.1rem minmax(0, 1fr) 1.3rem auto;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.12rem 0.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 0.35rem;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: clamp(0.6875rem, 1.8vw, 0.8125rem);
+  line-height: 1.35;
+}
+
+.mp-table__row--you {
+  border-color: rgba(196, 181, 253, 0.4);
+  background: rgba(139, 92, 246, 0.24);
+}
+
+.mp-table__rank {
+  color: var(--muted);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.mp-table__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.mp-table__you {
+  color: var(--accent-light);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mp-table__correct {
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.mp-table__score {
+  color: var(--accent-light);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  text-align: right;
+}
+
+.mp-table__first {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: clamp(0.6875rem, 1.7vw, 0.8125rem);
+}
+
+.mp-table__first strong {
+  color: var(--text);
+}
+
+.screen--results {
+  justify-content: center;
+}
+
+.panel--results {
+  gap: 0.45rem;
+}
+
+.mp-table--final .mp-table__title {
+  font-size: 0.75rem;
+}
+
+.mp-table--final .mp-table__row {
+  padding: 0.3rem 0.55rem;
+  font-size: clamp(0.8125rem, 2vw, 0.95rem);
 }
 
 @keyframes reveal-fade-in {
@@ -734,6 +841,31 @@ button {
   .reveal-overlay__hint {
     margin-top: 0.2rem;
     font-size: 0.625rem;
+  }
+
+  .mp-table {
+    margin-top: 0.2rem;
+  }
+
+  .mp-table__title {
+    margin-bottom: 0.1rem;
+    font-size: 0.625rem;
+  }
+
+  .mp-table__row {
+    gap: 0.25rem;
+    padding: 0.08rem 0.3rem;
+    font-size: 0.625rem;
+  }
+
+  .mp-table__first {
+    margin-top: 0.12rem;
+    font-size: 0.625rem;
+  }
+
+  .mp-table--final .mp-table__row {
+    padding: 0.18rem 0.4rem;
+    font-size: 0.75rem;
   }
 
   .final-score {

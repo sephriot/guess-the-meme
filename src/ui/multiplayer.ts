@@ -262,7 +262,9 @@ export function mountMultiplayer({
           finishedRendered = true;
           renderedKey = 'finished';
           media.unmount();
-          root.innerHTML = renderMultiplayerRunComplete(view);
+          root.innerHTML = renderMultiplayerRunComplete(view, {
+            localPlayerId: state.playerId,
+          });
         }
         return;
       }
@@ -288,6 +290,7 @@ export function mountMultiplayer({
             mediaError: remoteMediaError,
             canAnswer: state.role === 'seated',
             spectator: state.role !== 'seated',
+            localPlayerId: state.playerId,
           });
         }
 

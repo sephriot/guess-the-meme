@@ -150,6 +150,97 @@ describe('multiplayer round screen', () => {
     expect(html).not.toMatch(/>\s*(Skip|Next)[^<]*</i);
   });
 
+  it('shows cumulative totals and the first correct in the reveal overlay', () => {
+    const remote = adapter();
+    start(remote);
+    remote.answer('meme-0');
+    remote.applyRoundReveal({
+      type: 'round-reveal',
+      roundIndex: 0,
+      correctOptionId: 'meme-0',
+      firstCorrectPlayerId: 'player-a',
+      results: [
+        {
+          playerId: 'player-a',
+          optionId: 'meme-0',
+          correct: true,
+          score: 750,
+          elapsedMs: 2_500,
+        },
+      ],
+      leaderboard: [
+        {
+          playerId: 'player-a',
+          nickname: 'Ada',
+          score: 750,
+          correctCount: 1,
+          joinedAt: 1,
+        },
+        {
+          playerId: 'player-b',
+          nickname: 'Bea',
+          score: 500,
+          correctCount: 1,
+          joinedAt: 2,
+        },
+      ],
+    });
+
+    const html = renderMultiplayerRoundScreen(remote.view(2_500), {
+      mediaError: null,
+      canAnswer: true,
+      spectator: false,
+      localPlayerId: 'player-a',
+    });
+    const stageIndex = html.indexOf('data-media-stage');
+    const tableIndex = html.indexOf('data-leaderboard');
+    const answersIndex = html.indexOf('class="answers"');
+
+    expect(tableIndex).toBeGreaterThan(stageIndex);
+    expect(tableIndex).toBeLessThan(answersIndex);
+    expect(html).toContain('First correct: <strong>Ada</strong>');
+    expect(html).toContain('data-leaderboard');
+    expect(html).toContain('Leaderboard');
+    expect(html.match(/<li class="mp-table__row/g)).toHaveLength(2);
+    expect(html.indexOf('Ada')).toBeLessThan(html.indexOf('Bea'));
+    expect(html).toContain('750');
+    expect(html).toContain('500');
+    expect(html).toContain('mp-table__row--you');
+    expect(html).not.toMatch(/>\s*(Skip|Next)[^<]*</i);
+  });
+
+  it('shows the table to a spectator without giving them a result', () => {
+    const remote = adapter('spectator-a');
+    start(remote);
+    remote.applyRoundReveal({
+      type: 'round-reveal',
+      roundIndex: 0,
+      correctOptionId: 'meme-0',
+      firstCorrectPlayerId: 'player-a',
+      results: [],
+      leaderboard: [
+        {
+          playerId: 'player-a',
+          nickname: 'Ada',
+          score: 750,
+          correctCount: 1,
+          joinedAt: 1,
+        },
+      ],
+    });
+
+    const html = renderMultiplayerRoundScreen(remote.view(2_500), {
+      mediaError: null,
+      canAnswer: false,
+      spectator: true,
+    });
+
+    expect(html).toContain('Round over');
+    expect(html).toContain('data-leaderboard');
+    expect(html).toContain('Ada');
+    expect(html.match(/disabled/g)).toHaveLength(4);
+  });
+
   it('does not claim a right or wrong answer for a spectator', () => {
     const remote = adapter('spectator-a');
     start(remote);
@@ -199,5 +290,54 @@ describe('multiplayer round screen', () => {
     expect(html).toContain('Run complete');
     expect(html).toContain('The round is finished.');
     expect(html).toContain('data-action="play-solo"');
+    expect(html).not.toContain('data-leaderboard');
+  });
+
+  it('renders the final ranking from the server leaderboard', () => {
+    const remote = adapter();
+    start(remote);
+    remote.applyRunEnd({
+      type: 'run-end',
+      leaderboard: [
+        {
+          playerId: 'player-a',
+          nickname: 'Ada',
+          score: 1_500,
+          correctCount: 2,
+          joinedAt: 1,
+        },
+        {
+          playerId: 'player-b',
+          nickname: 'Bea',
+          score: 750,
+          correctCount: 1,
+          joinedAt: 2,
+        },
+      ],
+      lobby: {
+        roomName: 'movie-night',
+        phase: 'results',
+        serverTime: 9_000,
+        roundIndex: 11,
+        members: [],
+        leaderboard: [],
+      },
+    });
+
+    const html = renderMultiplayerRunComplete(remote.view(9_000), {
+      localPlayerId: 'player-a',
+    });
+
+    expect(html).toContain('Final results');
+    expect(html).toContain('Run complete');
+    expect(html).toContain('The round is finished.');
+    expect(html).toContain('Final ranking');
+    expect(html).toContain('data-leaderboard');
+    expect(html.match(/<li class="mp-table__row/g)).toHaveLength(2);
+    expect(html.indexOf('Ada')).toBeLessThan(html.indexOf('Bea'));
+    expect(html).toContain('1,500');
+    expect(html).toContain('750');
+    expect(html).toContain('mp-table__row--you');
+    expect(html).not.toMatch(/>\s*(Skip|Next)[^<]*</i);
   });
 });
