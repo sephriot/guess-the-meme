@@ -201,6 +201,36 @@ button {
   text-align: right;
 }
 
+.mp-watch {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  color: #d6d6df;
+  font-size: clamp(0.75rem, 1.8vw, 0.875rem);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.mp-watch__badge {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid rgba(196, 181, 253, 0.7);
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.32);
+  color: #ede9fe;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.35;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.mp-watch__note {
+  min-width: 0;
+}
+
 .timer-block {
   display: grid;
   gap: 0.4rem;

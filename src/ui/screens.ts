@@ -119,6 +119,7 @@ export function renderRoundScreen(
   const roundNumber = snapshot.roundNumber || 1;
   const isReveal = snapshot.state === 'reveal';
   const isMultiplayer = screenOptions.mode === 'multiplayer';
+  const isSpectator = isMultiplayer && screenOptions.spectator === true;
   const answersDisabled = isReveal || screenOptions.answersDisabled === true;
   const timerLabel = screenOptions.timerLabel ?? 'Time left';
 
@@ -177,7 +178,7 @@ export function renderRoundScreen(
   if (isReveal) {
     let headline: string;
 
-    if (isMultiplayer && screenOptions.spectator === true) {
+    if (isSpectator) {
       headline = 'Round over';
     } else if (round.correct) {
       headline = `Correct! +${formatScore(round.score)} points`;
@@ -200,7 +201,7 @@ export function renderRoundScreen(
       : 'Tap the clip or press Enter to continue';
     const revealDetails = screenOptions.revealDetails ?? '';
     const cardModifier =
-      isMultiplayer && screenOptions.spectator === true
+      isSpectator
         ? ''
         : round.correct
           ? ' reveal-overlay__card--correct'
@@ -217,12 +218,22 @@ export function renderRoundScreen(
     `;
   }
 
+  const watchingNote = isSpectator
+    ? `
+      <p class="mp-watch" role="status">
+        <span class="mp-watch__badge">Watching</span>
+        <span class="mp-watch__note">You can join the next game.</span>
+      </p>
+    `
+    : '';
+
   return `
     <main class="screen screen--round">
       <header class="round-header">
         <span class="eyebrow">Guess the Meme</span>
         <span class="round-header__count">Round ${roundNumber} of ${totalRounds}</span>
       </header>
+      ${watchingNote}
       <section class="timer-block" aria-label="Round timer">
         <div
           class="timer"

@@ -223,6 +223,33 @@ describe('multiplayer round screen', () => {
     expect(html).toContain('class="answers"');
     expect(html.match(/disabled/g)).toHaveLength(4);
     expect(html).toContain('Time left');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Watching');
+    expect(html).toContain('You can join the next game.');
+  });
+
+  it('keeps the watching badge out of a seated player\'s round', () => {
+    const remote = adapter();
+    start(remote);
+
+    const playing = renderMultiplayerRoundScreen(remote.view(2_000), {
+      mediaError: null,
+      canAnswer: true,
+      spectator: false,
+    });
+    expect(playing).not.toContain('mp-watch');
+    expect(playing).not.toContain('You can join the next game.');
+
+    remote.answer('meme-0');
+    reveal(remote, true);
+
+    const revealed = renderMultiplayerRoundScreen(remote.view(2_500), {
+      mediaError: null,
+      canAnswer: true,
+      spectator: false,
+    });
+    expect(revealed).not.toContain('mp-watch');
+    expect(revealed).not.toContain('You can join the next game.');
   });
 
   it('shows the table to a spectator without giving them a result', () => {
@@ -255,6 +282,8 @@ describe('multiplayer round screen', () => {
     expect(html).toContain('data-leaderboard');
     expect(html).toContain('Ada');
     expect(html.match(/disabled/g)).toHaveLength(4);
+    expect(html).toContain('Watching');
+    expect(html).toContain('You can join the next game.');
   });
 
   it('does not claim a right or wrong answer for a spectator', () => {

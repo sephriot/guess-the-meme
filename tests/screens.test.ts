@@ -63,4 +63,14 @@ describe('round screen', () => {
     expect(html).not.toContain('data-action="next"');
     expect(html).not.toMatch(/>\s*(Skip|Next)[^<]*</i);
   });
+
+  it('does not add the multiplayer watching badge to solo play', () => {
+    const playing = renderRoundScreen(snapshotOf('playing'));
+    const revealed = renderRoundScreen(snapshotOf('reveal'));
+
+    expect(playing).not.toContain('mp-watch');
+    expect(revealed).not.toContain('mp-watch');
+    expect(playing).not.toContain('You can join the next game.');
+    expect(revealed).not.toContain('You can join the next game.');
+  });
 });
