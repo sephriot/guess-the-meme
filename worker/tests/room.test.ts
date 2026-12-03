@@ -1,21 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isValidRoomName, normalizeRoomName } from '../src/room/name';
 import { healthResponse } from '../src/room/responses';
 import { routeRequest } from '../src/room/routes';
-
-describe('normalizeRoomName', () => {
-  it('trims, lower-cases, and joins inner whitespace with one hyphen', () => {
-    expect(normalizeRoomName('  Meme   Night\tClub  ')).toBe('meme-night-club');
-  });
-
-  it('accepts only 3-24 characters of a-z, 0-9, and hyphen after normalization', () => {
-    expect(isValidRoomName('meme-night')).toBe(true);
-    expect(isValidRoomName('ab')).toBe(false);
-    expect(isValidRoomName('Meme')).toBe(false);
-    expect(isValidRoomName('meme_night')).toBe(false);
-    expect(isValidRoomName('a'.repeat(25))).toBe(false);
-  });
-});
 
 describe('routeRequest', () => {
   it('routes GET /health to the health response', () => {
@@ -27,6 +12,12 @@ describe('routeRequest', () => {
       kind: 'room',
       roomName: 'meme-night',
     });
+    expect(
+      routeRequest('GET', '/room/%20Friday%20%20Night%20', 'websocket'),
+    ).toEqual({
+      kind: 'room',
+      roomName: 'friday-night',
+    });
   });
 
   it('rejects room names that are not valid after normalization', () => {
@@ -34,6 +25,9 @@ describe('routeRequest', () => {
       kind: 'invalid-name',
     });
     expect(routeRequest('GET', '/room/Meme_Night', 'websocket')).toEqual({
+      kind: 'invalid-name',
+    });
+    expect(routeRequest('GET', '/room/meme-night', 'websocket')).not.toEqual({
       kind: 'invalid-name',
     });
   });

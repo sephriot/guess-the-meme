@@ -1,4 +1,4 @@
-import { isValidRoomName, normalizeRoomName } from './name';
+import { normalizeRoomName } from './name';
 
 export type Route =
   | { kind: 'health' }
@@ -52,7 +52,7 @@ export function routeRequest(
   }
 
   const roomName = normalizeRoomName(decoded);
-  return isValidRoomName(roomName)
-    ? { kind: 'room', roomName }
-    : { kind: 'invalid-name' };
+  return roomName === null
+    ? { kind: 'invalid-name' }
+    : { kind: 'room', roomName };
 }
