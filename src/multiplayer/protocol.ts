@@ -113,6 +113,15 @@ export interface RunPlanMessage {
   plan: RunPlan;
 }
 
+/**
+ * Emitted the moment the last seated player becomes ready. A full run plan
+ * arrives with the shared round work (MP2); for now this is the start signal.
+ */
+export interface RunStartedMessage {
+  type: 'run-started';
+  startedAt: number;
+}
+
 export interface RoundWaitMessage {
   type: 'round-wait';
   roundIndex: number;
@@ -172,6 +181,7 @@ export type ServerMessage =
   | WelcomeMessage
   | LobbyMessage
   | RunPlanMessage
+  | RunStartedMessage
   | RoundWaitMessage
   | RoundStartMessage
   | RoundRevealMessage

@@ -2,11 +2,15 @@ import type {
   LobbyMember,
   LobbyMessage,
   PlayerRole,
+  RoomPhase,
   RoomSnapshot,
 } from '../../../src/multiplayer/protocol';
 
 /** A room never seats more than this many players. */
 export const MAX_SEATED_PLAYERS = 8;
+
+/** A run needs at least this many seated players before anyone can start. */
+export const MIN_SEATED_PLAYERS = 2;
 
 /** Nicknames are display labels, trimmed to this length before joining. */
 export const NICKNAME_MAX_LENGTH = 20;
@@ -19,6 +23,8 @@ export const NICKNAME_MAX_LENGTH = 20;
 export interface RoomState {
   roomName: string;
   createdAt: number;
+  /** Set once the all-ready start rule fires; ready messages are ignored after. */
+  runStartedAt?: number;
 }
 
 /** A player currently connected to the room, before it becomes a wire message. */
@@ -155,15 +161,21 @@ export function buildLobbyMessage(
   };
 }
 
+/** A started room moves to the load phase until the run plan exists (MP2). */
+export function roomPhase(state: RoomState | null): RoomPhase {
+  return state?.runStartedAt === undefined ? 'lobby' : 'loading';
+}
+
 /** The snapshot carried by `welcome` and used by later reconnect paths. */
 export function buildRoomSnapshot(
   roomName: string,
   members: readonly RoomMember[],
   serverTime: number,
+  phase: RoomPhase = 'lobby',
 ): RoomSnapshot {
   return {
     roomName,
-    phase: 'lobby',
+    phase,
     serverTime,
     roundIndex: 0,
     members: members.map(toLobbyMember),

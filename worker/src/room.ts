@@ -2,17 +2,20 @@ import type {
   ErrorCode,
   HelloMessage,
   PlayerRole,
+  RunStartedMessage,
   ServerMessage,
   WelcomeMessage,
 } from '../../src/multiplayer/protocol';
 import { decodeClientMessage } from './room/messages';
 import { normalizeRoomName } from './room/name';
+import { canChangeReady, shouldStartRun } from './room/ready';
 import {
   buildLobbyMessage,
   buildRoomSnapshot,
   decideCreate,
   decideJoin,
   normalizeNickname,
+  roomPhase,
   type RoomMember,
   type RoomState,
 } from './room/state';
@@ -163,6 +166,11 @@ export class Room implements DurableObject {
       return;
     }
 
+    if (decoded.type === 'ready' || decoded.type === 'unready') {
+      await this.handleReady(ws, decoded.type === 'ready');
+      return;
+    }
+
     if (decoded.type === 'leave') {
       ws.close(1000, 'Left the room');
     }
@@ -279,6 +287,63 @@ export class Room implements DurableObject {
     return playerId;
   }
 
+  private async handleReady(ws: WebSocket, ready: boolean): Promise<void> {
+    const attachment = socketAttachment(ws);
+
+    if (!isJoined(attachment) || this.state === null) {
+      return;
+    }
+
+    // Ready is a lobby action only; after the start it is ignored harmlessly.
+    if (this.state.runStartedAt !== undefined) {
+      return;
+    }
+
+    if (!canChangeReady(memberFromAttachment(attachment))) {
+      return;
+    }
+
+    ws.serializeAttachment({ ...attachment, ready } satisfies SocketAttachment);
+    this.broadcastLobby();
+    await this.maybeStartRun();
+  }
+
+  /**
+   * The last ready seated player starts the run for everyone. There is no
+   * client start message, so every path that can satisfy the rule calls this.
+   */
+  private async maybeStartRun(): Promise<void> {
+    if (this.state === null || this.state.runStartedAt !== undefined) {
+      return;
+    }
+
+    if (!shouldStartRun(this.currentMembers())) {
+      return;
+    }
+
+    const startedAt = Date.now();
+    this.state = { ...this.state, runStartedAt: startedAt };
+    await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+    this.broadcastRunStarted(startedAt);
+  }
+
+  private broadcastRunStarted(startedAt: number): void {
+    const message: RunStartedMessage = { type: 'run-started', startedAt };
+    const encoded = JSON.stringify(message);
+
+    for (const socket of this.ctx.getWebSockets()) {
+      if (!isJoined(socketAttachment(socket))) {
+        continue;
+      }
+
+      try {
+        socket.send(encoded);
+      } catch {
+        // A socket that is closing must not block the rest of the room.
+      }
+    }
+  }
+
   private currentMembers(except?: WebSocket): RoomMember[] {
     const attachments = this.ctx
       .getWebSockets()
@@ -310,6 +375,7 @@ export class Room implements DurableObject {
         roomName,
         this.currentMembers(),
         Date.now(),
+        roomPhase(this.state),
       ),
     };
 
@@ -345,6 +411,7 @@ export class Room implements DurableObject {
 
     await this.releaseSocket(ws);
     this.broadcastLobby(ws);
+    await this.maybeStartRun();
   }
 
   private async releaseSocket(ws: WebSocket): Promise<void> {
