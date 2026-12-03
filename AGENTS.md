@@ -1,6 +1,6 @@
 # Agent conventions (OpenCode and others)
 
-You are implementing **Guess the Meme** from the GitHub issues, following [`ROADMAP.md`](./ROADMAP.md). Product language in that doc is Polish; **all game UI, button labels, and meme names are English**.
+You are implementing **Guess the Meme** from the GitHub issues, following [`ROADMAP.md`](./ROADMAP.md). All documentation and all game UI, button labels, and meme names are in English.
 
 ## How to pick work
 
@@ -31,6 +31,11 @@ You are implementing **Guess the Meme** from the GitHub issues, following [`ROAD
 - Curated file: `data/memes.json`, schema in `ROADMAP.md` §4.
 - Do not invent Giphy IDs. If an ID is unknown, leave a `TODO` and say so in the PR. A wrong clip is worse than a placeholder.
 - Distractors are other names from our database (tag overlap), never free-typed lookalikes.
+
+## Language (hard rule)
+
+- **All repository content must be English** — docs, code comments, test names, UI strings, commit messages, pull requests, and GitHub issues.
+- Do not add Polish (or any other language) text. Proper names such as Jakub Wójtowicz may keep their original spelling.
 
 ## Git
 
