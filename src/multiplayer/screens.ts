@@ -230,9 +230,8 @@ function renderRunStarted(state: MultiplayerState): string {
         <ul class="member-list" aria-label="Players in this room">
           ${renderMembers(state)}
         </ul>
-        <p class="mp-hint">
-          Shared rounds arrive in the next multiplayer update. This screen is a
-          placeholder for now.
+        <p class="mp-hint" aria-live="polite">
+          Waiting for the first shared round…
         </p>
         <button type="button" class="button button--ghost" data-action="play-solo">
           Play solo

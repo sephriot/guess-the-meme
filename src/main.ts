@@ -22,11 +22,13 @@ const game = mountGame({
 
 const multiplayer = mountMultiplayer({
   root: app,
+  memes,
   onPlaySolo: () => game.refresh(),
 });
 
 let frameId = requestAnimationFrame(function loop(nowMs: number): void {
   game.tick(nowMs);
+  multiplayer.tick();
   frameId = requestAnimationFrame(loop);
 });
 

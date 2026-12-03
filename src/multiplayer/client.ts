@@ -520,6 +520,19 @@ export class RoomConnection {
     return this.send(ready ? { type: 'ready' } : { type: 'unready' });
   }
 
+  sendClipReady(roundIndex: number): boolean {
+    return this.send({ type: 'clip-ready', roundIndex });
+  }
+
+  sendClipFailed(roundIndex: number): boolean {
+    return this.send({ type: 'clip-failed', roundIndex });
+  }
+
+  /** The only answer payload the server accepts: the chosen option id. */
+  sendAnswer(optionId: string): boolean {
+    return this.send({ type: 'answer', optionId });
+  }
+
   leave(): void {
     if (this.intentionalClose) {
       return;

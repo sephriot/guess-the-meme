@@ -528,6 +528,10 @@ button {
   animation: reveal-fade-in 160ms ease-out;
 }
 
+.reveal-overlay--static {
+  cursor: default;
+}
+
 .reveal-overlay__card {
   width: min(100%, 32rem);
   padding: clamp(0.5rem, 1.8vw, 1rem) clamp(0.75rem, 2.2vw, 1.5rem);

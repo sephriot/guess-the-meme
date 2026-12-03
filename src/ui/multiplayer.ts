@@ -1,3 +1,6 @@
+import { ROUND_MS } from '../config';
+import { prefetchGifMp4Url } from '../data/giphy';
+import type { Meme } from '../types';
 import {
   applyConnectionLost,
   applyServerMessage,
@@ -8,17 +11,34 @@ import {
   RoomConnection,
 } from '../multiplayer/client';
 import { MP_SERVER_URL } from '../multiplayer/config';
+import { RemoteRunAdapter, type RemoteRunView } from '../multiplayer/run';
 import { renderMultiplayerScreen } from '../multiplayer/screens';
+import {
+  createMemeMediaPlayer,
+  releaseMp4Preload,
+  warmMp4Cache,
+  type MediaErrorInfo,
+  type MemeMediaPlayer,
+} from './media';
+import {
+  remoteRoundRenderKey,
+  renderMultiplayerRoundScreen,
+  renderMultiplayerRoundWait,
+  renderMultiplayerRunComplete,
+} from './multiplayerRound';
 
 export interface MountMultiplayerOptions {
   root: HTMLElement;
+  memes: readonly Meme[];
   serverUrl?: string;
+  now?: () => number;
   onPlaySolo(): void;
   initialRoom?: string | null;
 }
 
 export interface MultiplayerHandle {
   open(): void;
+  tick(): void;
   destroy(): void;
 }
 
@@ -53,17 +73,24 @@ function fallbackCopy(text: string): boolean {
 }
 
 /**
- * Mounts the create/join/lobby flow. No socket is opened until the player
- * submits the form, which keeps solo play completely independent of the
- * room server.
+ * Mounts the create/join/lobby flow and the shared lockstep round screen. No
+ * socket is opened until the player submits the form, which keeps solo play
+ * completely independent of the room server.
  */
 export function mountMultiplayer({
   root,
+  memes,
   serverUrl = MP_SERVER_URL,
+  now = () => Date.now(),
   onPlaySolo,
   initialRoom,
 }: MountMultiplayerOptions): MultiplayerHandle {
   const prefillRoom = initialRoom ?? roomFromLocation();
+  const memeById = new Map(memes.map((meme) => [meme.id, meme]));
+  const media: MemeMediaPlayer = createMemeMediaPlayer();
+  const mediaPreloadContainer = document.createElement('div');
+  const prefetchedRounds = new Set<number>();
+
   let state = createMultiplayerState({
     intent: prefillRoom.length > 0 ? 'join' : 'create',
     roomInput: prefillRoom,
@@ -71,9 +98,265 @@ export function mountMultiplayer({
   let connection: RoomConnection | null = null;
   let active = false;
   let copyStatus: string | null = null;
+  let serverOffsetMs = 0;
+  let resumeRoundIndex = 0;
+  let remote: RemoteRunAdapter | null = null;
+  let remoteMediaError: MediaErrorInfo | null = null;
+  let renderedKey: string | null = null;
+  let clipReadyRound = -1;
+  let clipFailedRound = -1;
+  let roundWaitSeen = false;
+  let finishedRendered = false;
+
+  const resetRemote = (): void => {
+    remote = null;
+    remoteMediaError = null;
+    renderedKey = null;
+    clipReadyRound = -1;
+    clipFailedRound = -1;
+    roundWaitSeen = false;
+    finishedRendered = false;
+    prefetchedRounds.clear();
+    releaseMp4Preload();
+    media.unmount();
+  };
+
+  const updateRemoteTimer = (view: RemoteRunView): void => {
+    const timer = root.querySelector<HTMLElement>('[data-timer]');
+    const fill = root.querySelector<HTMLElement>('[data-timer-fill]');
+    const text = root.querySelector<HTMLElement>('[data-timer-text]');
+    const round = view.round;
+
+    if (timer === null || fill === null || text === null || round === null) {
+      return;
+    }
+
+    const remaining = Math.min(Math.max(round.remainingMs, 0), ROUND_MS);
+    const percent = (remaining / ROUND_MS) * 100;
+
+    fill.style.width = `${percent}%`;
+    timer.setAttribute('aria-valuenow', String(Math.round(percent)));
+    text.textContent = `${(remaining / 1000).toFixed(1)}s`;
+  };
+
+  const prefetchRound = (index: number): void => {
+    if (remote === null || prefetchedRounds.has(index)) {
+      return;
+    }
+
+    const planRound = remote.planRounds[index];
+    const meme =
+      planRound === undefined ? undefined : memeById.get(planRound.memeId);
+    const giphyId = meme?.media.giphyId;
+
+    if (
+      meme?.media.provider !== 'giphy' ||
+      typeof giphyId !== 'string' ||
+      giphyId.trim().length === 0
+    ) {
+      return;
+    }
+
+    prefetchedRounds.add(index);
+
+    void prefetchGifMp4Url(giphyId).then((url) => {
+      if (url !== null) {
+        warmMp4Cache(url);
+      }
+    });
+  };
+
+  const signalClip = (status: 'ready' | 'failed'): void => {
+    if (
+      connection === null ||
+      remote === null ||
+      !roundWaitSeen ||
+      state.role !== 'seated' ||
+      remote.currentPhase !== 'waiting'
+    ) {
+      return;
+    }
+
+    const roundIndex = remote.currentIndex;
+
+    if (
+      (status === 'ready' && clipReadyRound === roundIndex) ||
+      (status === 'failed' && clipFailedRound === roundIndex)
+    ) {
+      return;
+    }
+
+    const sent =
+      status === 'ready'
+        ? connection.sendClipReady(roundIndex)
+        : connection.sendClipFailed(roundIndex);
+
+    if (!sent) {
+      return;
+    }
+
+    if (status === 'ready') {
+      clipReadyRound = roundIndex;
+    } else {
+      clipFailedRound = roundIndex;
+    }
+  };
+
+  const handleRemoteMediaError = (error: MediaErrorInfo): void => {
+    remoteMediaError = error;
+    signalClip('failed');
+    render();
+  };
+
+  /** Load the official clip off-screen while the room is still in its wait. */
+  const preloadRemoteMedia = (view: RemoteRunView): void => {
+    const round = view.round;
+
+    if (round === null) {
+      media.unmount();
+      return;
+    }
+
+    media.mount({
+      container: mediaPreloadContainer,
+      meme: round.meme,
+      onReady: () => signalClip('ready'),
+      onError: handleRemoteMediaError,
+    });
+  };
+
+  const syncRemoteMedia = (view: RemoteRunView): void => {
+    const stage = root.querySelector<HTMLElement>('[data-media-stage]');
+    const round = view.round;
+
+    if (round === null || view.phase === 'finished' || stage === null) {
+      media.unmount();
+      return;
+    }
+
+    media.mount({
+      container: stage,
+      meme: round.meme,
+      onReady: () => signalClip('ready'),
+      onError: handleRemoteMediaError,
+    });
+
+    if (view.phase === 'reveal') {
+      media.reveal();
+    } else {
+      media.setElapsed(round.elapsedMs);
+    }
+  };
 
   const render = (): void => {
+    if (
+      remote !== null &&
+      roundWaitSeen &&
+      state.view === 'run-started' &&
+      state.playerId !== null
+    ) {
+      const view = remote.view(now());
+
+      if (view.phase === 'finished') {
+        if (!finishedRendered) {
+          finishedRendered = true;
+          renderedKey = 'finished';
+          media.unmount();
+          root.innerHTML = renderMultiplayerRunComplete(view);
+        }
+        return;
+      }
+
+      if (view.phase === 'waiting') {
+        const key = `waiting:${view.roundIndex}:${remoteMediaError?.code ?? ''}`;
+
+        if (key !== renderedKey) {
+          renderedKey = key;
+          root.innerHTML = renderMultiplayerRoundWait(view, remoteMediaError);
+        }
+
+        preloadRemoteMedia(view);
+        return;
+      }
+
+      if (view.round !== null) {
+        const key = remoteRoundRenderKey(view, remoteMediaError);
+
+        if (key !== renderedKey) {
+          renderedKey = key;
+          root.innerHTML = renderMultiplayerRoundScreen(view, {
+            mediaError: remoteMediaError,
+            canAnswer: state.role === 'seated',
+            spectator: state.role !== 'seated',
+          });
+        }
+
+        updateRemoteTimer(view);
+        syncRemoteMedia(view);
+        return;
+      }
+    }
+
+    renderedKey = null;
+    finishedRendered = false;
     root.innerHTML = renderMultiplayerScreen(state, { copyStatus });
+  };
+
+  const tick = (): void => {
+    if (
+      !active ||
+      remote === null ||
+      !roundWaitSeen ||
+      state.view !== 'run-started'
+    ) {
+      return;
+    }
+
+    const view = remote.view(now());
+
+    if (view.phase === 'finished') {
+      if (!finishedRendered) {
+        render();
+      }
+      return;
+    }
+
+    if (view.phase === 'waiting' || view.round === null) {
+      return;
+    }
+
+    if (remoteRoundRenderKey(view, remoteMediaError) !== renderedKey) {
+      render();
+      return;
+    }
+
+    updateRemoteTimer(view);
+    syncRemoteMedia(view);
+  };
+
+  const submitAnswer = (optionId: string): void => {
+    if (
+      remote === null ||
+      connection === null ||
+      state.role !== 'seated'
+    ) {
+      return;
+    }
+
+    const message = remote.answer(optionId);
+
+    if (message === null) {
+      return;
+    }
+
+    if (!connection.sendAnswer(message.optionId)) {
+      resetRemote();
+      state = applyConnectionLost(state);
+      render();
+      return;
+    }
+
+    render();
   };
 
   const disposeConnection = (): void => {
@@ -101,6 +384,7 @@ export function mountMultiplayer({
 
   const openConnection = (): void => {
     disposeConnection();
+    resetRemote();
 
     try {
       connection = new RoomConnection({
@@ -111,6 +395,54 @@ export function mountMultiplayer({
         resumeToken: state.resumeToken ?? undefined,
         onMessage: (message) => {
           copyStatus = null;
+
+          if (message.type === 'welcome') {
+            serverOffsetMs = message.snapshot.serverTime - now();
+            resumeRoundIndex = message.snapshot.roundIndex;
+            resetRemote();
+          }
+
+          if (message.type === 'run-plan') {
+            remote = new RemoteRunAdapter({
+              plan: message.plan,
+              memes,
+              localPlayerId: state.playerId ?? '',
+              serverOffsetMs,
+              initialRoundIndex: resumeRoundIndex,
+            });
+            remoteMediaError = null;
+            renderedKey = null;
+            clipReadyRound = -1;
+            clipFailedRound = -1;
+            roundWaitSeen = false;
+            finishedRendered = false;
+            prefetchedRounds.clear();
+            prefetchRound(resumeRoundIndex);
+          } else if (message.type === 'round-wait' && remote !== null) {
+            const changed = remote.currentIndex !== message.roundIndex;
+            roundWaitSeen = true;
+            remote.applyRoundWait(message);
+
+            if (changed) {
+              remoteMediaError = null;
+              clipReadyRound = -1;
+              clipFailedRound = -1;
+            }
+
+            prefetchRound(message.roundIndex);
+            prefetchRound(message.roundIndex + 1);
+          } else if (message.type === 'round-start' && remote !== null) {
+            roundWaitSeen = true;
+            remote.applyRoundStart(message);
+            prefetchRound(message.roundIndex + 1);
+          } else if (message.type === 'round-reveal' && remote !== null) {
+            roundWaitSeen = true;
+            remote.applyRoundReveal(message);
+          } else if (message.type === 'run-end' && remote !== null) {
+            roundWaitSeen = true;
+            remote.applyRunEnd(message);
+          }
+
           state = applyServerMessage(state, message);
           render();
         },
@@ -119,11 +451,13 @@ export function mountMultiplayer({
             return;
           }
 
+          resetRemote();
           state = applyConnectionLost(state);
           render();
         },
       });
     } catch {
+      resetRemote();
       state = applyConnectionLost(state);
       render();
     }
@@ -210,6 +544,7 @@ export function mountMultiplayer({
   const open = (): void => {
     active = true;
     leaveConnection();
+    resetRemote();
     state = createMultiplayerState({
       intent: prefillRoom.length > 0 ? 'join' : 'create',
       roomInput: prefillRoom,
@@ -221,6 +556,7 @@ export function mountMultiplayer({
   const playSolo = (): void => {
     active = false;
     leaveConnection();
+    resetRemote();
     state = createMultiplayerState();
     copyStatus = null;
     onPlaySolo();
@@ -274,6 +610,7 @@ export function mountMultiplayer({
         break;
       case 'back-to-form':
         leaveConnection();
+        resetRemote();
         state = backToForm(state);
         render();
         break;
@@ -288,15 +625,64 @@ export function mountMultiplayer({
         break;
       case 'leave-room':
         leaveConnection();
+        resetRemote();
         state = backToForm(state);
         render();
         break;
+      case 'answer': {
+        const optionId = button.dataset.optionId;
+
+        if (optionId !== undefined) {
+          submitAnswer(optionId);
+        }
+        break;
+      }
       case 'play-solo':
         playSolo();
         break;
       default:
         break;
     }
+  };
+
+  const handleKeyDown = (event: KeyboardEvent): void => {
+    if (
+      !active ||
+      remote === null ||
+      state.view !== 'run-started' ||
+      state.role !== 'seated'
+    ) {
+      return;
+    }
+
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+
+    const view = remote.view(now());
+
+    if (
+      view.phase !== 'playing' ||
+      view.round === null ||
+      view.round.selectedOptionId !== null
+    ) {
+      return;
+    }
+
+    const optionIndex = Number.parseInt(event.key, 10) - 1;
+
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex > 3) {
+      return;
+    }
+
+    const option = view.round.options[optionIndex];
+
+    if (option === undefined) {
+      return;
+    }
+
+    event.preventDefault();
+    submitAnswer(option.id);
   };
 
   const handleSubmit = (event: SubmitEvent): void => {
@@ -319,14 +705,18 @@ export function mountMultiplayer({
 
   root.addEventListener('click', handleClick);
   root.addEventListener('submit', handleSubmit);
+  window.addEventListener('keydown', handleKeyDown);
 
   return {
     open,
+    tick,
     destroy: () => {
       leaveConnection();
+      resetRemote();
       active = false;
       root.removeEventListener('click', handleClick);
       root.removeEventListener('submit', handleSubmit);
+      window.removeEventListener('keydown', handleKeyDown);
     },
   };
 }

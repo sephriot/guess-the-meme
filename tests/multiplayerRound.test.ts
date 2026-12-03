@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'vitest';
+import { RemoteRunAdapter } from '../src/multiplayer/run';
+import type { RunPlan } from '../src/multiplayer/protocol';
+import type { Meme } from '../src/types';
+import {
+  remoteGameSnapshot,
+  renderMultiplayerRoundScreen,
+  renderMultiplayerRoundWait,
+  renderMultiplayerRunComplete,
+} from '../src/ui/multiplayerRound';
+
+const memes: Meme[] = Array.from({ length: 5 }, (_, index) => ({
+  id: `meme-${index}`,
+  name: `Meme ${index}`,
+  aliases: [],
+  tags: ['reaction'],
+  difficulty: 'easy',
+  sfw: true,
+  media: { provider: 'giphy', giphyId: `giphy-${index}` },
+}));
+
+const plan: RunPlan = {
+  seed: '999',
+  rounds: [
+    {
+      memeId: 'meme-0',
+      options: [
+        { id: 'meme-1', name: 'Meme 1' },
+        { id: 'meme-0', name: 'Meme 0' },
+        { id: 'meme-2', name: 'Meme 2' },
+        { id: 'meme-3', name: 'Meme 3' },
+      ],
+    },
+  ],
+};
+
+function adapter(playerId = 'player-a'): RemoteRunAdapter {
+  return new RemoteRunAdapter({
+    plan,
+    memes,
+    localPlayerId: playerId,
+    serverOffsetMs: 0,
+  });
+}
+
+function start(remote: RemoteRunAdapter): void {
+  remote.applyRoundStart({
+    type: 'round-start',
+    roundIndex: 0,
+    roundStartedAt: 1_000,
+  });
+}
+
+function reveal(remote: RemoteRunAdapter, correct: boolean): void {
+  remote.applyRoundReveal({
+    type: 'round-reveal',
+    roundIndex: 0,
+    correctOptionId: 'meme-0',
+    firstCorrectPlayerId: correct ? 'player-a' : null,
+    results: [
+      {
+        playerId: 'player-a',
+        optionId: correct ? 'meme-0' : 'meme-1',
+        correct,
+        score: correct ? 750 : 0,
+        elapsedMs: 2_500,
+      },
+    ],
+    leaderboard: [],
+  });
+}
+
+describe('multiplayer round screen', () => {
+  it('keeps the load wait off the playable round screen', () => {
+    const remote = adapter();
+    const html = renderMultiplayerRoundWait(remote.view(0), null);
+
+    expect(html).toContain('Round 1 is loading');
+    expect(html).toContain('data-action="play-solo"');
+    expect(html).not.toContain('class="answers"');
+    expect(html).not.toContain('data-action="answer"');
+  });
+
+  it('renders the official option order from the run plan', () => {
+    const remote = adapter();
+    const html = renderMultiplayerRoundScreen(remote.view(0), {
+      mediaError: null,
+      canAnswer: true,
+      spectator: false,
+    });
+    const names = [...html.matchAll(/class="answer__name">([^<]+)</g)].map(
+      (match) => match[1],
+    );
+
+    expect(names).toEqual(['Meme 1', 'Meme 0', 'Meme 2', 'Meme 3']);
+    expect(html).toContain('Waiting for players…');
+    expect(html).toContain('disabled');
+  });
+
+  it('reuses the solo stage and keeps answers locked after a guess', () => {
+    const remote = adapter();
+    start(remote);
+
+    const before = renderMultiplayerRoundScreen(remote.view(1_000), {
+      mediaError: null,
+      canAnswer: true,
+      spectator: false,
+    });
+
+    expect(before).toContain('Time left');
+    expect(before).not.toContain('data-action="next"');
+
+    remote.answer('meme-0');
+
+    const after = renderMultiplayerRoundScreen(remote.view(2_000), {
+      mediaError: null,
+      canAnswer: true,
+      spectator: false,
+    });
+
+    expect(after).toContain('Locked in');
+    expect(after).toContain('data-media-stage');
+    expect(after).toContain('class="answers"');
+    expect(after.match(/disabled/g)).toHaveLength(4);
+    expect(after).not.toContain('data-action="next"');
+    expect(after).not.toContain('data-action="skip');
+  });
+
+  it('puts the official reveal overlay inside the meme stage', () => {
+    const remote = adapter();
+    start(remote);
+    remote.answer('meme-0');
+    reveal(remote, true);
+
+    const html = renderMultiplayerRoundScreen(remote.view(2_500), {
+      mediaError: null,
+      canAnswer: true,
+      spectator: false,
+    });
+    const stageIndex = html.indexOf('data-media-stage');
+    const overlayIndex = html.indexOf('class="reveal-overlay');
+
+    expect(stageIndex).toBeGreaterThan(-1);
+    expect(overlayIndex).toBeGreaterThan(stageIndex);
+    expect(html).toContain('Correct! +750 points');
+    expect(html).toContain('The answer was <strong>Meme 0</strong>.');
+    expect(html).toContain('The room starts the following round automatically.');
+    expect(html).not.toContain('data-action="advance"');
+    expect(html).not.toContain('data-action="next"');
+    expect(html).not.toMatch(/>\s*(Skip|Next)[^<]*</i);
+  });
+
+  it('does not claim a right or wrong answer for a spectator', () => {
+    const remote = adapter('spectator-a');
+    start(remote);
+    reveal(remote, false);
+
+    const html = renderMultiplayerRoundScreen(remote.view(2_500), {
+      mediaError: null,
+      canAnswer: false,
+      spectator: true,
+    });
+
+    expect(html).toContain('Round over');
+    expect(html).toContain('The answer was <strong>Meme 0</strong>.');
+  });
+
+  it('maps official reveal data into the shared snapshot', () => {
+    const remote = adapter();
+    start(remote);
+    reveal(remote, true);
+
+    const snapshot = remoteGameSnapshot(remote.view(2_500), null);
+
+    expect(snapshot.state).toBe('reveal');
+    expect(snapshot.round?.correct).toBe(true);
+    expect(snapshot.round?.score).toBe(750);
+    expect(snapshot.roundNumber).toBe(1);
+  });
+
+  it('renders a simple completed-run screen without a leaderboard table', () => {
+    const remote = adapter();
+    start(remote);
+    remote.applyRunEnd({
+      type: 'run-end',
+      leaderboard: [],
+      lobby: {
+        roomName: 'movie-night',
+        phase: 'results',
+        serverTime: 9_000,
+        roundIndex: 0,
+        members: [],
+        leaderboard: [],
+      },
+    });
+
+    const html = renderMultiplayerRunComplete(remote.view(9_000));
+
+    expect(html).toContain('Run complete');
+    expect(html).toContain('The round is finished.');
+    expect(html).toContain('data-action="play-solo"');
+  });
+});

@@ -17,6 +17,17 @@ export interface GameSnapshot {
   mediaError: MediaErrorInfo | null;
 }
 
+/**
+ * The solo screen is the default. Multiplayer reuses the same markup and only
+ * changes the reveal hint, the timer label, and whether answers are interactive.
+ */
+export interface RoundScreenOptions {
+  mode?: 'solo' | 'multiplayer';
+  answersDisabled?: boolean;
+  timerLabel?: string;
+  spectator?: boolean;
+}
+
 const HTML_ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -92,7 +103,10 @@ export function renderStartScreen(): string {
   `;
 }
 
-export function renderRoundScreen(snapshot: GameSnapshot): string {
+export function renderRoundScreen(
+  snapshot: GameSnapshot,
+  screenOptions: RoundScreenOptions = {},
+): string {
   const round = snapshot.round;
 
   if (round === null) {
@@ -102,6 +116,9 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
   const totalRounds = snapshot.totalRounds || ROUNDS_PER_GAME;
   const roundNumber = snapshot.roundNumber || 1;
   const isReveal = snapshot.state === 'reveal';
+  const isMultiplayer = screenOptions.mode === 'multiplayer';
+  const answersDisabled = isReveal || screenOptions.answersDisabled === true;
+  const timerLabel = screenOptions.timerLabel ?? 'Time left';
 
   const elapsedMs = Math.min(Math.max(round.elapsedMs, 0), ROUND_MS);
   const remainingMs = Math.max(0, ROUND_MS - elapsedMs);
@@ -127,7 +144,7 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
           class="answer${modifier}"
           data-action="answer"
           data-option-id="${escapeHtml(option.id)}"
-          ${isReveal ? 'disabled' : ''}${pressed}
+          ${answersDisabled ? 'disabled' : ''}${pressed}
         >
           <span class="answer__index">${index + 1}</span>
           <span class="answer__name">${escapeHtml(option.name)}</span>
@@ -140,7 +157,7 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
   const mediaSkipped = round.selectedOptionId === MEDIA_SKIP_OPTION_ID;
   const stageContent =
     mediaError !== null
-      ? renderMediaErrorCard(mediaError, !isReveal)
+      ? renderMediaErrorCard(mediaError, !isReveal && !isMultiplayer)
       : `
         <div class="media-loading" data-media-loading role="status" aria-live="polite">
           <span class="media-loading__spinner" aria-hidden="true"></span>
@@ -158,24 +175,43 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
   if (isReveal) {
     let headline: string;
 
-    if (round.correct) {
-      headline = `Correct! +${formatScore(round.score)} points`;
+    if (isMultiplayer && screenOptions.spectator === true) {
+      headline = 'Round over';
+    } else if (round.correct) {
+      headline =
+        isMultiplayer && round.score <= 0
+          ? 'Correct!'
+          : `Correct! +${formatScore(round.score)} points`;
     } else if (mediaSkipped) {
       headline = 'Clip unavailable. +0 points';
+    } else if (isMultiplayer && round.timedOut) {
+      headline = "Time's up!";
+    } else if (isMultiplayer) {
+      headline = 'Not quite.';
     } else if (round.timedOut) {
       headline = "Time's up! +0 points";
     } else {
       headline = 'Not quite. +0 points';
     }
 
+    const overlayAction = isMultiplayer ? '' : ' data-action="advance"';
+    const overlayModifier = isMultiplayer ? ' reveal-overlay--static' : '';
+    const hint = isMultiplayer
+      ? 'The room starts the following round automatically.'
+      : 'Tap the clip or press Enter to continue';
+    const cardModifier =
+      isMultiplayer && screenOptions.spectator === true
+        ? ''
+        : round.correct
+          ? ' reveal-overlay__card--correct'
+          : ' reveal-overlay__card--wrong';
+
     revealOverlay = `
-      <div class="reveal-overlay" data-action="advance" aria-live="polite">
-        <div class="reveal-overlay__card reveal-overlay__card--${
-          round.correct ? 'correct' : 'wrong'
-        }">
+      <div class="reveal-overlay${overlayModifier}"${overlayAction} aria-live="polite">
+        <div class="reveal-overlay__card${cardModifier}">
           <p class="reveal-overlay__headline">${headline}</p>
           <p class="reveal-overlay__answer">The answer was <strong>${escapeHtml(round.meme.name)}</strong>.</p>
-          <p class="reveal-overlay__hint">Tap the clip or press Enter to continue</p>
+          <p class="reveal-overlay__hint">${hint}</p>
         </div>
       </div>
     `;
@@ -200,7 +236,7 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
           <div class="timer__fill" data-timer-fill style="width: ${remainingPercent.toFixed(2)}%"></div>
         </div>
         <div class="timer__meta">
-          <span>Time left</span>
+          <span aria-live="polite">${escapeHtml(timerLabel)}</span>
           <span class="timer__value" data-timer-text>${remainingSeconds}s</span>
         </div>
       </section>
