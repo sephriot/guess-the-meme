@@ -1,6 +1,7 @@
 import './styles.css';
 import { memes } from './data/loadMemes';
 import { createGameEngine } from './game/engine';
+import { mountMultiplayer } from './ui/multiplayer';
 import { mountGame } from './ui/render';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -19,6 +20,11 @@ const game = mountGame({
   memes,
 });
 
+const multiplayer = mountMultiplayer({
+  root: app,
+  onPlaySolo: () => game.refresh(),
+});
+
 let frameId = requestAnimationFrame(function loop(nowMs: number): void {
   game.tick(nowMs);
   frameId = requestAnimationFrame(loop);
@@ -26,5 +32,6 @@ let frameId = requestAnimationFrame(function loop(nowMs: number): void {
 
 window.addEventListener('beforeunload', () => {
   cancelAnimationFrame(frameId);
+  multiplayer.destroy();
   game.destroy();
 });

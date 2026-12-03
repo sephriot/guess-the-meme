@@ -83,7 +83,10 @@ export function renderStartScreen(): string {
           <li><strong>Answer fast</strong> to score more points.</li>
           <li><strong>One guess</strong> per round.</li>
         </ul>
-        <button type="button" class="button button--primary" data-action="play">Play</button>
+        <div class="start-actions">
+          <button type="button" class="button button--primary" data-action="play">Play</button>
+          <button type="button" class="button button--secondary" data-action="open-multiplayer">Play with friends</button>
+        </div>
       </section>
     </main>
   `;

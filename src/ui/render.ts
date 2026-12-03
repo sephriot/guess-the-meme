@@ -26,6 +26,7 @@ export interface MountGameOptions {
 export interface GameHandle {
   subscribe(listener: GameListener): () => void;
   tick(nowMs: number): void;
+  refresh(): void;
   destroy(): void;
 }
 
@@ -442,7 +443,7 @@ export function mountGame({
 
   let renderedKey: string | null = null;
 
-  const unsubscribe = store.subscribe((snapshot) => {
+  const renderSnapshot = (snapshot: GameSnapshot): void => {
     const mediaKey =
       snapshot.mediaError === null
         ? 'media-ok'
@@ -459,7 +460,9 @@ export function mountGame({
     root.innerHTML = renderScreen(snapshot);
     updateTimer(snapshot);
     syncMedia(snapshot);
-  });
+  };
+
+  const unsubscribe = store.subscribe(renderSnapshot);
 
   root.addEventListener('click', handleClick);
   window.addEventListener('keydown', handleKeyDown);
@@ -469,6 +472,10 @@ export function mountGame({
     tick: (nowMs) => {
       store.tick(nowMs);
       maybeAutoAdvance(nowMs);
+    },
+    refresh: () => {
+      renderedKey = null;
+      renderSnapshot(store.snapshot);
     },
     destroy: () => {
       unsubscribe();
