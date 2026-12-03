@@ -30,6 +30,6 @@ None of the items below is required to play today. They are the intended directi
 - Review the meme library for quality: drop weak or misleading clips and replace them with clearer ones.
 - Grow the library so repeated play stays fresh, still under the same content rules.
 - Small playability improvements from real play (pacing, contrast, loading feel) without changing the one-screen layout.
-- Later, optional rooms where several people play the same run and compare scores. That is a product idea only for now, not part of the current game.
+- Later, optional rooms where several people play the same run and compare scores. That is a product idea only for now, not part of the current game. A written plan is in [docs/MULTIPLAYER.md](./docs/MULTIPLAYER.md).
 
 For how to run the project and add memes, see [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) and [CONTENT.md](./CONTENT.md).
