@@ -5,6 +5,7 @@ import type { Meme } from '../types';
 export const MEDIA_LOAD_FALLBACK_MS = 3_000;
 export const REDUCED_MOTION_BLUR_SCALE = 0.25;
 export const MEDIA_SKIP_OPTION_ID = '__media_unavailable__';
+const MP4_PRELOAD_TIMEOUT_MS = 10_000;
 
 export type MediaErrorCode =
   | 'MISSING_API_KEY'
@@ -76,6 +77,66 @@ function prefersReducedMotion(): boolean {
   } catch {
     return false;
   }
+}
+
+let preloadingVideo: HTMLVideoElement | null = null;
+let preloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Warms the browser cache for the next clip without playing it in the UI. */
+export function warmMp4Cache(src: string): void {
+  if (typeof document === 'undefined' || src.trim().length === 0) {
+    return;
+  }
+
+  releaseMp4Preload();
+
+  const video = document.createElement('video');
+  video.preload = 'auto';
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute('muted', '');
+  video.setAttribute('playsinline', '');
+
+  const finish = (): void => {
+    video.removeEventListener('loadeddata', finish);
+    video.removeEventListener('error', finish);
+
+    if (preloadingVideo === video) {
+      preloadingVideo = null;
+    }
+
+    if (preloadTimer !== null) {
+      clearTimeout(preloadTimer);
+      preloadTimer = null;
+    }
+
+    video.removeAttribute('src');
+    video.load();
+  };
+
+  video.addEventListener('loadeddata', finish, { once: true });
+  video.addEventListener('error', finish, { once: true });
+
+  preloadingVideo = video;
+  preloadTimer = setTimeout(finish, MP4_PRELOAD_TIMEOUT_MS);
+  video.src = src;
+  video.load();
+}
+
+export function releaseMp4Preload(): void {
+  if (preloadTimer !== null) {
+    clearTimeout(preloadTimer);
+    preloadTimer = null;
+  }
+
+  if (preloadingVideo === null) {
+    return;
+  }
+
+  const video = preloadingVideo;
+  preloadingVideo = null;
+  video.removeAttribute('src');
+  video.load();
 }
 
 export function blurCssForTime(elapsedMs: number, reducedMotion = false): string {

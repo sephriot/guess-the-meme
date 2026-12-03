@@ -139,7 +139,17 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
   const stageContent =
     mediaError !== null
       ? renderMediaErrorCard(mediaError, !isReveal)
-      : '<p class="meme-stage__loading" data-media-loading>Loading clip…</p>';
+      : `
+        <div class="media-loading" data-media-loading role="status" aria-live="polite">
+          <span class="media-loading__spinner" aria-hidden="true"></span>
+          <span class="media-loading__text">Loading clip…</span>
+          <span class="media-skeleton" aria-hidden="true">
+            <span class="media-skeleton__bar media-skeleton__bar--wide"></span>
+            <span class="media-skeleton__bar media-skeleton__bar--medium"></span>
+            <span class="media-skeleton__bar media-skeleton__bar--short"></span>
+          </span>
+        </div>
+      `;
 
   let footer: string;
 

@@ -1,10 +1,13 @@
 import { ROUND_MS } from '../config';
-import type { GameEngine } from '../game/engine';
+import { clearGifMp4Prefetch, prefetchGifMp4Url } from '../data/giphy';
+import type { GameEngine, GameState } from '../game/engine';
 import type { Meme } from '../types';
 import {
   createMediaError,
   createMemeMediaPlayer,
   MEDIA_SKIP_OPTION_ID,
+  releaseMp4Preload,
+  warmMp4Cache,
   type MediaErrorInfo,
   type MemeMediaPlayer,
 } from './media';
@@ -99,6 +102,8 @@ class GameStore {
 
   private awaitingMedia = false;
 
+  private nextLocked = false;
+
   private mediaError: MediaErrorInfo | null = null;
 
   constructor(
@@ -131,7 +136,10 @@ class GameStore {
   play(): void {
     this.isNewHighScore = false;
     this.finishHandled = false;
+    this.nextLocked = false;
     this.mediaError = null;
+    clearGifMp4Prefetch();
+    releaseMp4Preload();
     this.engine.startGame(this.memes);
     this.awaitingMedia = true;
     this.emit();
@@ -146,11 +154,23 @@ class GameStore {
     this.emit();
   }
 
-  next(): void {
+  next(): boolean {
+    if (this.nextLocked || this.engine.state !== 'reveal') {
+      return false;
+    }
+
+    this.nextLocked = true;
     this.mediaError = null;
     this.engine.nextRound();
-    this.awaitingMedia = this.engine.state === 'playing';
+    const state = this.engine.state as GameState;
+    this.awaitingMedia = state === 'playing';
+
+    if (state === 'playing') {
+      this.nextLocked = false;
+    }
+
     this.emit();
+    return true;
   }
 
   tick(nowMs: number): void {
@@ -328,6 +348,29 @@ export function mountGame({
     store.answer(option.id);
   };
 
+  const prefetchNextRound = (snapshot: GameSnapshot): void => {
+    if (snapshot.state !== 'playing' && snapshot.state !== 'reveal') {
+      return;
+    }
+
+    const next = engine.rounds[engine.currentRoundIndex + 1];
+    const giphyId = next?.meme.media.giphyId;
+
+    if (
+      next?.meme.media.provider !== 'giphy' ||
+      typeof giphyId !== 'string' ||
+      giphyId.trim().length === 0
+    ) {
+      return;
+    }
+
+    void prefetchGifMp4Url(giphyId).then((url) => {
+      if (url !== null) {
+        warmMp4Cache(url);
+      }
+    });
+  };
+
   const syncMedia = (snapshot: GameSnapshot): void => {
     const round = snapshot.round;
     const isRound = snapshot.state === 'playing' || snapshot.state === 'reveal';
@@ -350,6 +393,8 @@ export function mountGame({
     } else {
       media.setElapsed(round.elapsedMs);
     }
+
+    prefetchNextRound(snapshot);
   };
 
   let renderedKey: string | null = null;

@@ -1,4 +1,9 @@
 const GIPHY_GIFS_ENDPOINT = 'https://api.giphy.com/v1/gifs';
+const PREFETCH_CACHE_LIMIT = 1;
+
+const readyPrefetches = new Map<string, string>();
+const pendingPrefetches = new Map<string, Promise<string | null>>();
+let prefetchGeneration = 0;
 
 export type GiphyErrorCode =
   | 'MISSING_ID'
@@ -72,6 +77,13 @@ export async function fetchGifMp4Url(
   apiKey?: string,
 ): Promise<string> {
   const id = resolveGiphyId(giphyId);
+  const prefetched = readyPrefetches.get(id);
+
+  if (prefetched !== undefined) {
+    readyPrefetches.delete(id);
+    return prefetched;
+  }
+
   const key = resolveApiKey(apiKey);
   const requestUrl = `${GIPHY_GIFS_ENDPOINT}/${encodeURIComponent(id)}?api_key=${encodeURIComponent(key)}`;
 
@@ -146,4 +158,73 @@ export async function fetchGifMp4Url(
   }
 
   return mp4;
+}
+
+function rememberPrefetch(giphyId: string, url: string): void {
+  readyPrefetches.delete(giphyId);
+  readyPrefetches.set(giphyId, url);
+
+  while (readyPrefetches.size > PREFETCH_CACHE_LIMIT) {
+    const oldest = readyPrefetches.keys().next();
+
+    if (oldest.done) {
+      break;
+    }
+
+    readyPrefetches.delete(oldest.value);
+  }
+}
+
+/**
+ * Resolves the next clip's MP4 URL ahead of time. Failures are intentionally
+ * swallowed: the normal load path reports them in the UI.
+ */
+export function prefetchGifMp4Url(
+  giphyId: string,
+  apiKey?: string,
+): Promise<string | null> {
+  const id = typeof giphyId === 'string' ? giphyId.trim() : '';
+
+  if (id.length === 0) {
+    return Promise.resolve(null);
+  }
+
+  const cached = readyPrefetches.get(id);
+
+  if (cached !== undefined) {
+    return Promise.resolve(cached);
+  }
+
+  const pending = pendingPrefetches.get(id);
+
+  if (pending !== undefined) {
+    return pending;
+  }
+
+  const generation = prefetchGeneration;
+  const task = fetchGifMp4Url(id, apiKey)
+    .then((url) => {
+      if (generation !== prefetchGeneration) {
+        return null;
+      }
+
+      rememberPrefetch(id, url);
+      return url;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (generation === prefetchGeneration) {
+        pendingPrefetches.delete(id);
+      }
+    });
+
+  pendingPrefetches.set(id, task);
+
+  return task;
+}
+
+export function clearGifMp4Prefetch(): void {
+  prefetchGeneration += 1;
+  readyPrefetches.clear();
+  pendingPrefetches.clear();
 }
