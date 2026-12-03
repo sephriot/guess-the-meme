@@ -28,7 +28,7 @@ function fillRooms(now = NOW): GuardState {
 }
 
 describe('room and join guard decisions', () => {
-  it('allows rooms up to the cap, then refuses creates and joins', () => {
+  it('allows rooms up to the cap, then refuses new creates but not joins to live rooms', () => {
     const state = fillRooms();
 
     expect(liveRoomCount(state)).toBe(MAX_LIVE_ROOMS);
@@ -38,8 +38,7 @@ describe('room and join guard decisions', () => {
       reason: 'room-cap',
     });
     expect(decideGuard(state, 'join', 'room-0', NOW)).toMatchObject({
-      allowed: false,
-      reason: 'room-cap',
+      allowed: true,
     });
   });
 

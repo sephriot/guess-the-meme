@@ -81,8 +81,7 @@ describe('RoomRegistry', () => {
       reason: 'room-cap',
     });
     await expect(guard(registry, 'join', 'room-0')).resolves.toEqual({
-      allowed: false,
-      reason: 'room-cap',
+      allowed: true,
     });
 
     await release(registry, 'room-0');

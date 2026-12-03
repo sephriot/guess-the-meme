@@ -18,7 +18,7 @@ export const MAX_LIVE_ROOMS = 20;
 export const DAILY_GUARD_OPERATION_SOFT_LIMIT = 30_000;
 
 /** A registry lease older than this is treated as abandoned and pruned. */
-export const ROOM_GUARD_LEASE_MS = 24 * 60 * 60 * 1000;
+export const ROOM_GUARD_LEASE_MS = 2 * 60 * 60 * 1000;
 
 /** The fixed Durable Object name that owns the live-room registry. */
 export const REGISTRY_OBJECT_NAME = 'live-rooms';
@@ -101,10 +101,10 @@ export function decideGuard(
   const liveRooms = liveRoomCount(normalized);
   const alreadyRegistered = normalized.rooms[roomName] !== undefined;
 
-  if (
-    (mode === 'join' || !alreadyRegistered) &&
-    liveRooms >= MAX_LIVE_ROOMS
-  ) {
+  // Only a brand-new room takes a slot. Joining a room that is already live
+  // never counts against the cap, so friends can still reach a full server's
+  // existing rooms.
+  if (mode === 'create' && !alreadyRegistered && liveRooms >= MAX_LIVE_ROOMS) {
     return { allowed: false, reason: 'room-cap', state: normalized };
   }
 
