@@ -1,5 +1,9 @@
 import { ROUNDS_PER_GAME, ROUND_MS } from '../config';
 import type { GameState, RoundState } from '../game/engine';
+import {
+  MEDIA_SKIP_OPTION_ID,
+  type MediaErrorInfo,
+} from './media';
 
 export interface GameSnapshot {
   state: GameState;
@@ -10,6 +14,7 @@ export interface GameSnapshot {
   correctCount: number;
   highScore: number;
   isNewHighScore: boolean;
+  mediaError: MediaErrorInfo | null;
 }
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -26,6 +31,39 @@ function escapeHtml(value: string): string {
 
 function formatScore(score: number): string {
   return score.toLocaleString('en-US');
+}
+
+function assetUrl(path: string): string {
+  const base = import.meta.env.BASE_URL;
+
+  return `${base.endsWith('/') ? base : `${base}/`}${path}`;
+}
+
+function renderMediaErrorCard(error: MediaErrorInfo, interactive: boolean): string {
+  const fallbackButton = error.fallbackAvailable
+    ? '<button type="button" class="button button--secondary" data-action="use-media-fallback">Use fallback clip</button>'
+    : '';
+  const hint = error.fallbackAvailable
+    ? 'Use the fallback clip, or continue without a clip. Continuing scores 0 points for this round.'
+    : 'You can continue without a clip. This round scores 0 points.';
+
+  return `
+    <div class="media-error" role="status">
+      <p class="media-error__title">${escapeHtml(error.title)}</p>
+      <p class="media-error__message">${escapeHtml(error.message)}</p>
+      ${
+        interactive
+          ? `
+            <p class="media-error__hint">${hint}</p>
+            <div class="media-error__actions">
+              ${fallbackButton}
+              <button type="button" class="button button--primary" data-action="skip-media">Continue without clip</button>
+            </div>
+          `
+          : ''
+      }
+    </div>
+  `;
 }
 
 export function renderStartScreen(): string {
@@ -96,6 +134,13 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
     })
     .join('');
 
+  const mediaError = snapshot.mediaError;
+  const mediaSkipped = round.selectedOptionId === MEDIA_SKIP_OPTION_ID;
+  const stageContent =
+    mediaError !== null
+      ? renderMediaErrorCard(mediaError, !isReveal)
+      : '<p class="meme-stage__loading" data-media-loading>Loading clip…</p>';
+
   let footer: string;
 
   if (!isReveal) {
@@ -105,6 +150,8 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
 
     if (round.correct) {
       headline = `Correct! +${formatScore(round.score)} points`;
+    } else if (mediaSkipped) {
+      headline = 'Clip unavailable. +0 points';
     } else if (round.timedOut) {
       headline = "Time's up! +0 points";
     } else {
@@ -146,8 +193,20 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
         </div>
       </section>
       <section class="meme-stage" aria-label="Meme clip">
-        <div class="meme-stage__frame" data-media-stage>
-          <p class="meme-stage__loading" data-media-loading>Loading clip…</p>
+        <div
+          class="meme-stage__frame${mediaError !== null ? ' meme-stage__frame--error' : ''}"
+          data-media-stage
+        >
+          ${stageContent}
+        </div>
+        <div class="round-attribution">
+          <img
+            class="giphy-attribution"
+            src="${escapeHtml(assetUrl('powered-by-giphy.png'))}"
+            alt="Powered by GIPHY"
+            width="641"
+            height="85"
+          />
         </div>
       </section>
       <section class="answers" aria-label="Answer choices">

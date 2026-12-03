@@ -1,7 +1,13 @@
 import { ROUND_MS } from '../config';
 import type { GameEngine } from '../game/engine';
 import type { Meme } from '../types';
-import { createMemeMediaPlayer, type MemeMediaPlayer } from './media';
+import {
+  createMediaError,
+  createMemeMediaPlayer,
+  MEDIA_SKIP_OPTION_ID,
+  type MediaErrorInfo,
+  type MemeMediaPlayer,
+} from './media';
 import { renderScreen, type GameSnapshot } from './screens';
 
 export type GameListener = (snapshot: GameSnapshot) => void;
@@ -20,7 +26,10 @@ export interface GameHandle {
   destroy(): void;
 }
 
-type EngineSnapshot = Omit<GameSnapshot, 'highScore' | 'isNewHighScore'>;
+type EngineSnapshot = Omit<
+  GameSnapshot,
+  'highScore' | 'isNewHighScore' | 'mediaError'
+>;
 
 const HIGH_SCORE_KEY = 'gtm:highscore:v1';
 
@@ -90,6 +99,8 @@ class GameStore {
 
   private awaitingMedia = false;
 
+  private mediaError: MediaErrorInfo | null = null;
+
   constructor(
     private readonly engine: GameEngine,
     private readonly memes: readonly Meme[],
@@ -104,6 +115,7 @@ class GameStore {
       ...snapshotOf(this.engine),
       highScore: this.highScore,
       isNewHighScore: this.isNewHighScore,
+      mediaError: this.mediaError,
     };
   }
 
@@ -119,6 +131,7 @@ class GameStore {
   play(): void {
     this.isNewHighScore = false;
     this.finishHandled = false;
+    this.mediaError = null;
     this.engine.startGame(this.memes);
     this.awaitingMedia = true;
     this.emit();
@@ -134,6 +147,7 @@ class GameStore {
   }
 
   next(): void {
+    this.mediaError = null;
     this.engine.nextRound();
     this.awaitingMedia = this.engine.state === 'playing';
     this.emit();
@@ -159,6 +173,34 @@ class GameStore {
       this.engine.tick(nowMs);
       this.emit();
     }
+  }
+
+  reportMediaError(error: MediaErrorInfo): void {
+    if (this.engine.state !== 'playing') {
+      return;
+    }
+
+    this.mediaError = error;
+    this.emit();
+  }
+
+  retryMedia(): void {
+    if (this.engine.state !== 'playing' || this.mediaError === null) {
+      return;
+    }
+
+    this.mediaError = null;
+    this.emit();
+  }
+
+  skipMedia(nowMs: number): void {
+    if (this.engine.state !== 'playing') {
+      return;
+    }
+
+    this.awaitingMedia = false;
+    this.engine.answer(MEDIA_SKIP_OPTION_ID, nowMs);
+    this.emit();
   }
 
   private emit(): void {
@@ -213,6 +255,8 @@ export function mountGame({
     text.textContent = `${(remaining / 1000).toFixed(1)}s`;
   };
 
+  const media: MemeMediaPlayer = createMemeMediaPlayer();
+
   const handleClick = (event: MouseEvent): void => {
     const target = event.target;
 
@@ -241,6 +285,16 @@ export function mountGame({
       }
       case 'next':
         store.next();
+        break;
+      case 'use-media-fallback':
+        store.retryMedia();
+
+        if (!media.useFallback()) {
+          store.reportMediaError(createMediaError('MISSING_MEDIA'));
+        }
+        break;
+      case 'skip-media':
+        store.skipMedia(now());
         break;
       default:
         break;
@@ -274,8 +328,6 @@ export function mountGame({
     store.answer(option.id);
   };
 
-  const media: MemeMediaPlayer = createMemeMediaPlayer();
-
   const syncMedia = (snapshot: GameSnapshot): void => {
     const round = snapshot.round;
     const isRound = snapshot.state === 'playing' || snapshot.state === 'reveal';
@@ -290,6 +342,7 @@ export function mountGame({
       container: stage,
       meme: round.meme,
       onReady: () => store.markMediaReady(now()),
+      onError: (error) => store.reportMediaError(error),
     });
 
     if (snapshot.state === 'reveal') {
@@ -302,7 +355,11 @@ export function mountGame({
   let renderedKey: string | null = null;
 
   const unsubscribe = store.subscribe((snapshot) => {
-    const key = `${snapshot.state}:${snapshot.roundNumber}:${snapshot.totalRounds}`;
+    const mediaKey =
+      snapshot.mediaError === null
+        ? 'media-ok'
+        : `media-error:${snapshot.mediaError.code}:${snapshot.mediaError.fallbackAvailable ? 'fallback' : 'no-fallback'}`;
+    const key = `${snapshot.state}:${snapshot.roundNumber}:${snapshot.totalRounds}:${mediaKey}`;
 
     if (key === renderedKey) {
       updateTimer(snapshot);

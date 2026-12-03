@@ -144,6 +144,12 @@ button {
   box-shadow: 0 0.75rem 2rem rgba(99, 102, 241, 0.32);
 }
 
+.button--secondary {
+  border: 1px solid rgba(196, 181, 253, 0.55);
+  background: rgba(139, 92, 246, 0.12);
+  box-shadow: none;
+}
+
 .button:hover {
   transform: translateY(-1px);
   filter: brightness(1.08);
@@ -254,6 +260,72 @@ button {
   font-size: clamp(0.875rem, 2vw, 1rem);
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+
+.meme-stage__frame--error {
+  height: auto;
+  min-height: clamp(14rem, 40vh, 28rem);
+  border-color: rgba(248, 113, 113, 0.45);
+  background:
+    radial-gradient(circle at 50% 20%, rgba(127, 29, 29, 0.22), transparent 65%),
+    #050508;
+}
+
+.media-error {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 32rem);
+  margin: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 1rem;
+  background: rgba(24, 16, 20, 0.96);
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+
+.media-error__title {
+  margin: 0;
+  color: #fecaca;
+  font-size: clamp(1rem, 2.5vw, 1.2rem);
+  font-weight: 750;
+}
+
+.media-error__message {
+  margin: 0.4rem 0 0;
+  color: #f5d0d0;
+  font-size: 0.9375rem;
+}
+
+.media-error__hint {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.media-error__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.media-error__actions .button {
+  margin-top: 0;
+}
+
+.round-attribution {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.65rem;
+}
+
+.giphy-attribution {
+  display: block;
+  width: clamp(8.5rem, 24vw, 11rem);
+  height: auto;
 }
 
 .answers {

@@ -55,14 +55,14 @@ npm run preview
 
 ## Giphy API key
 
-Giphy requires API and media requests from the **browser**, so the key is inlined into the client bundle at build time. That is expected. We still keep it out of git:
+Giphy requires API and media requests from the **browser**, so the key is inlined into the client JavaScript at build time. **The key is public after the build by design:** anyone can inspect it in the deployed bundle. The Actions secret only keeps it out of git and CI logs; it cannot keep the key secret from players. We still never commit it:
 
 | Environment | Where the key lives |
 |---|---|
 | Local | `.env.local` → `VITE_GIPHY_API_KEY` |
 | GitHub Pages build | repository Actions secret named `VITE_GIPHY_API_KEY`, passed as an env var to `npm run build` |
 
-Do not echo the key in CI logs or issue comments. Do not commit `.env*` files.
+Do not echo the key in CI logs or issue comments. Do not commit `.env*` files. If the key or the network is unavailable, the round screen shows an English error card instead of crashing, and the player can continue without a clip for zero points.
 
 ## Deployment
 
