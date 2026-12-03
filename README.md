@@ -15,7 +15,8 @@ A single-player web game: a meme clip starts heavily blurred and sharpens over 1
 
 - [ROADMAP.md](./ROADMAP.md) — product roadmap and specs.
 - [AGENTS.md](./AGENTS.md) — conventions for coding agents.
-- [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) — setup, API key, tests, build, deploy.
+- [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) — setup, API key, adding memes, tests, build, deploy, known limits.
+- [CONTENT.md](./CONTENT.md) — SFW content policy and media rules.
 
 No Giphy media is stored in this repository; clips are fetched from Giphy at play time. “Powered by GIPHY” attribution is shown in the game.
 

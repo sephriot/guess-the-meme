@@ -1,6 +1,6 @@
 # Development
 
-Technical details for running, building, and deploying Guess the Meme. For the game itself see [README](../README.md); for product specs see [ROADMAP](../ROADMAP.md).
+Technical details for running, building, and deploying Guess the Meme. For the game itself see [README](../README.md); for product specs see [ROADMAP](../ROADMAP.md); for content rules see [CONTENT](../CONTENT.md).
 
 ## Requirements
 
@@ -58,6 +58,61 @@ We do **not** commit GIF files, MP4s, or any other media from Giphy (or similar 
 
 Know Your Meme is never scraped; a manual `kymUrl` link in the data file is fine.
 
+## Adding a meme
+
+All memes live in [`data/memes.json`](../data/memes.json). To add one:
+
+1. **Pick and check the clip.** Find the meme's Giphy ID and verify it as described in [CONTENT.md](../CONTENT.md#verifying-a-giphy-id): `https://media.giphy.com/media/<giphyId>/giphy.mp4` must return `200 OK` with `Content-Type: video/mp4` and show the right meme. Never invent an ID; a wrong clip is worse than a missing meme.
+2. **Add an entry** to the `memes` array, following the existing shape:
+
+   ```json
+   {
+     "id": "this-is-fine",
+     "name": "This Is Fine",
+     "aliases": ["Dog in a Burning House"],
+     "tags": ["reaction", "comic", "fire"],
+     "difficulty": "easy",
+     "sfw": true,
+     "media": { "provider": "giphy", "giphyId": "QMHoU66sBXqqLqYvGO" },
+     "kymUrl": "https://knowyourmeme.com/memes/this-is-fine"
+   }
+   ```
+
+   - `id` is stable kebab-case and must be unique — never change it after release.
+   - `name` is the English answer shown on the button; keep it short.
+   - `aliases` and `tags` are optional arrays; tags drive the distractors, so reuse existing tags where possible.
+   - `difficulty` is `easy`, `medium`, or `hard`.
+   - `sfw` must be `true` — entries without it are rejected by the loader.
+   - `media.provider` is `giphy` (or `local` for a Wikimedia fallback), with `giphyId` for Giphy. Do **not** store media URLs or download the clip.
+   - `kymUrl` is an optional manual link; never scrape Know Your Meme.
+3. **Check content.** Re-read the [SFW rules](../CONTENT.md#sfw-rules): no politics, tragedies, images of children, or other unsafe material.
+4. **Run the checks.** `npm test` and `npm run build` must pass. A malformed entry is skipped at load time with a `console.warn`, while a duplicate `id` throws, so run the app and confirm the new meme appears and its clip plays.
+
+Never commit media files or `.env.local`. The repo stores IDs only, and the browser fetches clips from `media.giphy.com` at play time.
+
 ## Deployment
 
-The site is served from **GitHub Pages** through GitHub Actions. The workflow lives at [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml). On pushes to `main` it installs dependencies, runs `npm test`, builds the site with `npm run build`, uploads `dist/` as the Pages artifact, and deploys it to Pages. The build receives `VITE_GIPHY_API_KEY` from the repository Actions secret of the same name; the secret is never echoed, printed, or dumped in the logs.
+The site is served from **GitHub Pages** through GitHub Actions. The workflow lives at [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml). On pushes to `main` it installs dependencies, runs `npm test`, builds the site with `npm run build`, uploads `dist/` as the Pages artifact, and deploys it to Pages. Pull requests run the same test and build steps without deploying. The build receives `VITE_GIPHY_API_KEY` from the repository Actions secret of the same name; the secret is never echoed, printed, or dumped in the logs.
+
+## Known limits
+
+- **Internet is required.** The static app needs a connection to fetch meme clips from `media.giphy.com`; there is no offline mode.
+- **The API key is optional.** Clips load from the public direct MP4 URL, so the game works without a key. A key only enables the optional `api.giphy.com` fallback and is subject to Giphy's rate limits.
+- **Clips can disappear.** Giphy may take a meme down; if a clip stops loading, the round shows an English error card and the game continues. Replace the `giphyId` or remove the entry.
+- **Local only in v1.** The high score is stored in this browser's `localStorage`; there are no accounts and no multiplayer (planned for v2).
+
+## Definition of Done v1 (release bar)
+
+v1 is done when all of these are true:
+
+- [ ] Public GitHub Pages URL is live.
+- [ ] 12 rounds of 10 seconds each.
+- [ ] Four answer buttons per round.
+- [ ] The meme clip starts blurred and sharpens over time.
+- [ ] Score depends on how fast the answer is given.
+- [ ] UI and meme names are in English.
+- [ ] End screen with total score and hit count.
+- [ ] Local high score is saved.
+- [ ] “Powered by GIPHY” attribution is shown.
+- [ ] At least 80 SFW memes in the catalog.
+- [ ] Logic tests (`npm test`) are green.
