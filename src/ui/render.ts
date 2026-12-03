@@ -325,7 +325,9 @@ export function mountGame({
         }
         break;
       }
+      case 'advance':
       case 'next':
+        revealStartedAt = null;
         store.next();
         break;
       case 'use-media-fallback':

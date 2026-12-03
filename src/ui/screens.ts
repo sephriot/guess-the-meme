@@ -99,7 +99,6 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
   const totalRounds = snapshot.totalRounds || ROUNDS_PER_GAME;
   const roundNumber = snapshot.roundNumber || 1;
   const isReveal = snapshot.state === 'reveal';
-  const isLastRound = roundNumber >= totalRounds;
 
   const elapsedMs = Math.min(Math.max(round.elapsedMs, 0), ROUND_MS);
   const remainingMs = Math.max(0, ROUND_MS - elapsedMs);
@@ -151,11 +150,9 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
         </div>
       `;
 
-  let footer: string;
+  let revealOverlay = '';
 
-  if (!isReveal) {
-    footer = '<p class="round-footer__hint">Pick one answer. Press 1–4.</p>';
-  } else {
+  if (isReveal) {
     let headline: string;
 
     if (round.correct) {
@@ -168,13 +165,15 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
       headline = 'Not quite. +0 points';
     }
 
-    footer = `
-      <div class="round-footer__reveal">
-        <p class="result ${round.correct ? 'result--correct' : 'result--wrong'}">${headline}</p>
-        <p class="result__answer">The answer was <strong>${escapeHtml(round.meme.name)}</strong>.</p>
-        <button type="button" class="button button--ghost round-footer__skip" data-action="next">${
-          isLastRound ? 'Skip to results' : 'Skip'
-        }</button>
+    revealOverlay = `
+      <div class="reveal-overlay" data-action="advance" aria-live="polite">
+        <div class="reveal-overlay__card reveal-overlay__card--${
+          round.correct ? 'correct' : 'wrong'
+        }">
+          <p class="reveal-overlay__headline">${headline}</p>
+          <p class="reveal-overlay__answer">The answer was <strong>${escapeHtml(round.meme.name)}</strong>.</p>
+          <p class="reveal-overlay__hint">Tap the clip or press Enter to continue</p>
+        </div>
       </div>
     `;
   }
@@ -208,6 +207,7 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
           data-media-stage
         >
           ${stageContent}
+          ${revealOverlay}
         </div>
         <div class="round-attribution">
           <img
@@ -219,12 +219,9 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
           />
         </div>
       </section>
-      <section class="answers" aria-label="Answer choices">
+      <section class="answers" aria-label="Answer choices, keys 1 to 4">
         ${options}
       </section>
-      <footer class="round-footer">
-        ${footer}
-      </footer>
     </main>
   `;
 }
