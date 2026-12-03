@@ -153,6 +153,16 @@ function dotPlayerLookup(
   return lookup;
 }
 
+/**
+ * The dot sits on the shrinking edge of the timer fill. The fill shows the
+ * remaining time from the left, so an early answer belongs near the right and a
+ * late answer near the left.
+ */
+export function dotLeftPercent(elapsedMs: number): number {
+  const elapsed = Math.min(Math.max(elapsedMs, 0), ROUND_MS);
+  return (1 - elapsed / ROUND_MS) * 100;
+}
+
 /** One dot per accepted answer, placed by its server-stamped elapsed time. */
 function renderAnswerDots(
   dots: readonly RoundAnswerDot[],
@@ -171,10 +181,7 @@ function renderAnswerDots(
       const player = lookup.get(dot.playerId);
       const nickname = player?.nickname ?? 'A player';
       const color = player?.color ?? '#E6E6E6';
-      const percent = Math.min(
-        100,
-        Math.max(0, (dot.elapsedMs / ROUND_MS) * 100),
-      );
+      const percent = dotLeftPercent(dot.elapsedMs);
       const left = `${Math.round(percent * 100) / 100}%`;
       const local =
         localPlayerId !== null &&

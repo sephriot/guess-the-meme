@@ -3,6 +3,7 @@ import { RemoteRunAdapter } from '../src/multiplayer/run';
 import type { LobbyMember, RunPlan } from '../src/multiplayer/protocol';
 import type { Meme } from '../src/types';
 import {
+  dotLeftPercent,
   remoteGameSnapshot,
   renderMultiplayerRoundScreen,
 } from '../src/ui/multiplayerRound';
@@ -111,7 +112,7 @@ describe('answer dots', () => {
     const html = render(remote);
 
     expect(html).toContain('data-timer-dots');
-    expect(html).toContain('left: 25%');
+    expect(html).toContain('left: 75%');
     expect(html).toContain('left: 50%');
     expect(html).toContain('--dot-color: #E69F00');
     expect(html).toContain('--dot-color: #56B4E9');
@@ -135,7 +136,15 @@ describe('answer dots', () => {
       correct: true,
     });
 
-    expect(render(remote)).toContain('left: 100%');
+    expect(render(remote)).toContain('left: 0%');
+  });
+
+  it('maps elapsed time onto the shrinking edge of the timer fill', () => {
+    expect(dotLeftPercent(0)).toBe(100);
+    expect(dotLeftPercent(2_500)).toBe(75);
+    expect(dotLeftPercent(5_000)).toBe(50);
+    expect(dotLeftPercent(10_000)).toBe(0);
+    expect(dotLeftPercent(12_500)).toBe(0);
   });
 
   it('clears the dots when the next round starts', () => {
@@ -192,7 +201,7 @@ describe('answer dots', () => {
     expect(remote.view(2_000).answerDots).toEqual([
       { playerId: 'player-a', elapsedMs: 2_500, correct: true },
     ]);
-    expect(html).toContain('left: 25%');
+    expect(html).toContain('left: 75%');
     expect(html).toContain('timer-dot--correct');
   });
 
