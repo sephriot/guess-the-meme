@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "memes": [
+    {
+      "id": "this-is-fine",
+      "name": "This Is Fine",
+      "aliases": ["Dog in a Burning House", "This is Fine Dog"],
+      "tags": ["reaction", "comic", "dog", "fire"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "QMHoU66sBXqqLqYvGO"
+      },
+      "decoys": ["grumpy-cat", "doge"]
+    },
+    {
+      "id": "distracted-boyfriend",
+      "name": "Distracted Boyfriend",
+      "aliases": ["Distracted Boyfriend Meme", "Man Looking at Another Woman"],
+      "tags": ["reaction", "people", "relationship"],
+      "difficulty": "medium",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "lzYEj4dw7rcJJCsvjo"
+      },
+      "decoys": ["confused-nick-young"]
+    },
+    {
+      "id": "success-kid",
+      "name": "Success Kid",
+      "aliases": ["Success Baby", "I Hate Sandcastles"],
+      "tags": ["reaction", "people", "classic"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "Q81NcsY6YxK7jxnr4v"
+      },
+      "decoys": ["bad-luck-brian"]
+    },
+    {
+      "id": "rickroll",
+      "name": "Rickroll",
+      "aliases": ["Never Gonna Give You Up", "Rick Astley"],
+      "tags": ["music", "classic", "video"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "lgcUUCXgC8mEo"
+      },
+      "decoys": ["nyan-cat"]
+    },
+    {
+      "id": "nyan-cat",
+      "name": "Nyan Cat",
+      "aliases": ["Nyan Cat", "Pop Tart Cat"],
+      "tags": ["animal", "cat", "music", "cartoon"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "u18KbOWs65HFK"
+      },
+      "decoys": ["keyboard-cat"]
+    },
+    {
+      "id": "keyboard-cat",
+      "name": "Keyboard Cat",
+      "aliases": ["Keyboard Cat", "Play Him Off Keyboard Cat"],
+      "tags": ["animal", "cat", "music", "classic"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "10RhccNxPSaglW"
+      },
+      "decoys": ["nyan-cat"]
+    },
+    {
+      "id": "dramatic-chipmunk",
+      "name": "Dramatic Chipmunk",
+      "aliases": ["Dramatic Chipmunk", "Dramatic Prairie Dog"],
+      "tags": ["animal", "reaction", "classic"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "kKdgdeuO2M08M"
+      },
+      "decoys": ["surprised-pikachu"]
+    },
+    {
+      "id": "hide-the-pain-harold",
+      "name": "Hide the Pain Harold",
+      "aliases": ["Hide the Pain Harold", "Harold"],
+      "tags": ["reaction", "people", "face"],
+      "difficulty": "medium",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "xaWgNxCJQNQjsX1lGJ"
+      },
+      "decoys": ["blinking-white-guy"]
+    },
+    {
+      "id": "blinking-white-guy",
+      "name": "Blinking White Guy",
+      "aliases": ["Blinking White Guy", "Drew Scanlon Blinking"],
+      "tags": ["reaction", "people", "face"],
+      "difficulty": "medium",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "l0IxYEUeQJbd56uQM"
+      },
+      "decoys": ["confused-nick-young"]
+    },
+    {
+      "id": "mind-blown",
+      "name": "Mind Blown",
+      "aliases": ["Mind Blown", "Tim and Eric Mind Blown"],
+      "tags": ["reaction", "face", "classic"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "75ZaxapnyMp2w"
+      },
+      "decoys": ["surprised-pikachu"]
+    },
+    {
+      "id": "shrug",
+      "name": "Shrug",
+      "aliases": ["Shrug Emoji", "Person Shrugging"],
+      "tags": ["reaction", "emoji", "classic"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "XGSa9Y88GP70tYcOvi"
+      },
+      "decoys": ["confused-nick-young"]
+    },
+    {
+      "id": "michael-jordan-crying",
+      "name": "Michael Jordan Crying",
+      "aliases": ["Crying Michael Jordan", "Jordan Crying Face"],
+      "tags": ["reaction", "sports", "face", "classic"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "v2gMejEyyx3AUCKsO0"
+      },
+      "decoys": ["hide-the-pain-harold"]
+    },
+    {
+      "id": "doge",
+      "name": "Doge",
+      "aliases": ["Doge", "Shiba Inu"],
+      "tags": ["animal", "dog", "classic", "comic"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "HCTfYH2Xk5yw"
+      },
+      "decoys": ["grumpy-cat"]
+    },
+    {
+      "id": "grumpy-cat",
+      "name": "Grumpy Cat",
+      "aliases": ["Grumpy Cat", "Tardar Sauce"],
+      "tags": ["animal", "cat", "reaction", "classic"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "8CFKqeK9vks3C"
+      },
+      "decoys": ["doge"]
+    },
+    {
+      "id": "bad-luck-brian",
+      "name": "Bad Luck Brian",
+      "aliases": ["Bad Luck Brian", "Brian"],
+      "tags": ["reaction", "people", "classic"],
+      "difficulty": "medium",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "K2TRqozQ6NIuIBabE4"
+      },
+      "decoys": ["success-kid"]
+    },
+    {
+      "id": "confused-nick-young",
+      "name": "Confused Nick Young",
+      "aliases": ["Confused Nick Young", "Nick Young Confused"],
+      "tags": ["reaction", "people", "face", "sports"],
+      "difficulty": "medium",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "kWcAYqxFQi6e6NGb9d"
+      },
+      "decoys": ["blinking-white-guy"]
+    },
+    {
+      "id": "roll-safe",
+      "name": "Roll Safe",
+      "aliases": ["Roll Safe", "Think About It", "Kayode Ewumi"],
+      "tags": ["reaction", "people", "face"],
+      "difficulty": "medium",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "d3mlE7uhX8KFgEmY"
+      },
+      "decoys": ["hide-the-pain-harold"]
+    },
+    {
+      "id": "surprised-pikachu",
+      "name": "Surprised Pikachu",
+      "aliases": ["Surprised Pikachu", "Pikachu Surprised"],
+      "tags": ["animal", "cartoon", "reaction", "character"],
+      "difficulty": "easy",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "3kzJvEciJa94SMW3hN"
+      },
+      "decoys": ["mind-blown"]
+    },
+    {
+      "id": "mocking-spongebob",
+      "name": "Mocking SpongeBob",
+      "aliases": ["Mocking SpongeBob", "SpongeBob Mocking"],
+      "tags": ["cartoon", "reaction", "character"],
+      "difficulty": "medium",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "SUnnfaSxhfLvf8H7XB"
+      },
+      "decoys": ["surprised-pikachu"]
+    },
+    {
+      "id": "woman-yelling-at-cat",
+      "name": "Woman Yelling at a Cat",
+      "aliases": ["Woman Yelling at Cat", "Yelling at Cat"],
+      "tags": ["animal", "cat", "reaction", "people"],
+      "difficulty": "medium",
+      "sfw": true,
+      "media": {
+        "provider": "giphy",
+        "giphyId": "RIq4eoF2iw3eZeJMtv"
+      },
+      "decoys": ["grumpy-cat"]
+    }
+  ]
+}
