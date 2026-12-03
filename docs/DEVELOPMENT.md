@@ -113,7 +113,24 @@ Never commit media files or `.env.local`. The repo stores IDs only, and the brow
 
 ## Deployment
 
+### Static site (GitHub Pages)
+
 The site is served from **GitHub Pages** through GitHub Actions. The workflow lives at [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml). On pushes to `main` it installs dependencies, runs `npm test`, builds the site with `npm run build`, uploads `dist/` as the Pages artifact, and deploys it to Pages. Pull requests run the same test and build steps without deploying. The build receives `VITE_GIPHY_API_KEY` from the repository Actions secret of the same name; the secret is never echoed, printed, or dumped in the logs.
+
+### Room server (Cloudflare Worker)
+
+The Worker in [`worker/`](../worker) deploys through its own workflow, [`.github/workflows/worker.yml`](../.github/workflows/worker.yml). A push to `main` runs it only when the change touches `worker/**`, `src/multiplayer/**`, `src/game/**`, `src/config.ts`, `src/types.ts`, `data/**`, or the workflow file. It can also be started manually with **Run workflow**. The Worker workflow is independent of the Pages workflow, so a Worker failure never blocks or breaks the static site deploy.
+
+The workflow installs the Worker package, runs `npm test` and `npm run typecheck` inside `worker/`, then deploys with `cloudflare/wrangler-action@v3` from `worker/` to the existing `workers.dev` subdomain at `https://guess-the-meme-rooms.sephriot.workers.dev`. The final step requests `/health` and fails unless the response contains `"ok":true`, retrying a few times while the deploy propagates.
+
+Two repository Actions secrets are required. Store them in GitHub, never in the repository:
+
+| Secret | Purpose |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | API token allowed to deploy the Worker |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account that owns the Worker |
+
+The workflow reads the secrets only in the deploy step and never echoes them. The Worker stays on the Workers Free plan with SQLite-backed Durable Objects; deployment does not enable a paid plan, add a payment method, or create a paid upgrade path. If a free limit is exceeded, requests fail until the quota resets instead of billing.
 
 ## Known limits
 

@@ -1,0 +1,71 @@
+name: Test and deploy the room server Worker
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'worker/**'
+      - 'src/multiplayer/**'
+      - 'src/game/**'
+      - 'src/config.ts'
+      - 'src/types.ts'
+      - 'data/**'
+      - '.github/workflows/worker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Test and deploy the Worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install Worker dependencies
+        working-directory: worker
+        run: npm ci
+
+      - name: Run Worker tests
+        working-directory: worker
+        run: npm test
+
+      - name: Type-check the Worker
+        working-directory: worker
+        run: npm run typecheck
+
+      - name: Deploy the Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy
+
+      - name: Verify the deployed Worker health
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if body="$(curl -fsS --max-time 10 https://guess-the-meme-rooms.sephriot.workers.dev/health)" \
+              && printf '%s' "$body" | grep -qF '"ok":true'; then
+              echo "Worker health check passed (attempt $attempt)."
+              exit 0
+            fi
+            echo "Worker health check attempt $attempt failed; retrying in 5 seconds."
+            sleep 5
+          done
+          echo "Worker health check failed after 10 attempts." >&2
+          exit 1
