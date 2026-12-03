@@ -1,18 +1,20 @@
 import { memes } from '../../src/data/loadMemes';
-import type {
-  ErrorCode,
-  HelloMessage,
-  PlayerRole,
-  RunEndMessage,
-  RunPlan,
-  RunPlanMessage,
-  RunStartedMessage,
-  RoundStartMessage,
-  RoundWaitMessage,
-  ServerMessage,
-  WelcomeMessage,
+import {
+  MULTIPLAYER_BUSY_MESSAGE,
+  type ErrorCode,
+  type HelloMessage,
+  type PlayerRole,
+  type RunEndMessage,
+  type RunPlan,
+  type RunPlanMessage,
+  type RunStartedMessage,
+  type RoundStartMessage,
+  type RoundWaitMessage,
+  type ServerMessage,
+  type WelcomeMessage,
 } from '../../src/multiplayer/protocol';
 import { decodeClientMessage } from './room/messages';
+import { REGISTRY_OBJECT_NAME, type GuardMode } from './room/guardrails';
 import { normalizeRoomName } from './room/name';
 import { canChangeReady, shouldStartRun } from './room/ready';
 import {
@@ -75,8 +77,14 @@ const ROOM_PATH_PATTERN = /^\/room\/([^/]+)\/?$/;
 const CLOSE_ROOM_EXISTS = 4001;
 const CLOSE_ROOM_NOT_FOUND = 4002;
 const CLOSE_ROOM_FULL = 4003;
+const CLOSE_ROOM_BUSY = 4004;
 const CLOSE_ROOM_ABANDONED = 4008;
 const CLOSE_INVALID_NAME = 4400;
+
+/** Only the registry binding is needed by a room; tests may omit it. */
+export interface RoomEnv {
+  REGISTRY?: DurableObjectNamespace;
+}
 
 /**
  * A fresh seed per run; rematches draw a new one just like a new room. The
@@ -178,7 +186,10 @@ function sendError(
 export class Room implements DurableObject {
   private state: RoomState | null = null;
 
-  constructor(private readonly ctx: DurableObjectState) {
+  constructor(
+    private readonly ctx: DurableObjectState,
+    private readonly env?: RoomEnv,
+  ) {
     this.ctx.blockConcurrencyWhile(async () => {
       this.state =
         (await this.ctx.storage.get<RoomState>(ROOM_STATE_KEY)) ?? null;
@@ -415,6 +426,18 @@ export class Room implements DurableObject {
         return;
       }
 
+      // A new room takes one live-room slot. At the cap, or when the free
+      // quota is close, the player gets the shared busy path instead.
+      if (!(await this.guardCreateOrJoin('create', attachment.roomName))) {
+        sendError(
+          ws,
+          'quota-exhausted',
+          MULTIPLAYER_BUSY_MESSAGE,
+          CLOSE_ROOM_BUSY,
+        );
+        return;
+      }
+
       this.state = decision.state;
       const identity = this.newPlayer(nickname, now);
       this.attachPlayer(ws, attachment, identity);
@@ -449,6 +472,18 @@ export class Room implements DurableObject {
         'room-not-found',
         'No active room with that name.',
         CLOSE_ROOM_NOT_FOUND,
+      );
+      return;
+    }
+
+    // Existing rooms keep running, but a brand-new join is refused while the
+    // registry says the free-plan guardrail is active.
+    if (!(await this.guardCreateOrJoin('join', attachment.roomName))) {
+      sendError(
+        ws,
+        'quota-exhausted',
+        MULTIPLAYER_BUSY_MESSAGE,
+        CLOSE_ROOM_BUSY,
       );
       return;
     }
@@ -1041,11 +1076,75 @@ export class Room implements DurableObject {
   }
 
   /**
+   * Ask the live-room registry whether this create/join may start. A missing
+   * binding means this is a unit-test room with no global cap. A registry
+   * error is fail-closed: without a trustworthy count we refuse new rooms and
+   * joins rather than risk an uncontrolled free-plan bill.
+   */
+  private async guardCreateOrJoin(
+    mode: GuardMode,
+    roomName: string,
+  ): Promise<boolean> {
+    const registry = this.env?.REGISTRY;
+
+    if (registry === undefined) {
+      return true;
+    }
+
+    try {
+      const id = registry.idFromName(REGISTRY_OBJECT_NAME);
+      const response = await registry.get(id).fetch(
+        'https://room-registry/guard',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode, roomName }),
+        },
+      );
+
+      if (!response.ok) {
+        return false;
+      }
+
+      const decision = (await response.json()) as { allowed?: unknown };
+      return decision.allowed === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Free the live-room slot; cleanup must continue even if this fails. */
+  private async releaseRoomLease(roomName: string): Promise<void> {
+    const registry = this.env?.REGISTRY;
+
+    if (registry === undefined) {
+      return;
+    }
+
+    try {
+      const id = registry.idFromName(REGISTRY_OBJECT_NAME);
+      await registry.get(id).fetch('https://room-registry/release', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ roomName }),
+      });
+    } catch {
+      // The registry also prunes stale leases, so a failed release is safe.
+    }
+  }
+
+  /**
    * Abandoned rooms close every remaining socket and clear all state, so an
    * object whose sockets never closed cleanly cannot keep storage forever.
    */
   private async expireAbandonedRoom(): Promise<void> {
+    const roomName = this.state?.roomName;
     this.state = null;
+
+    if (roomName !== undefined) {
+      await this.releaseRoomLease(roomName);
+    }
+
     await this.clearAlarm();
 
     for (const socket of this.ctx.getWebSockets()) {
@@ -1280,7 +1379,9 @@ export class Room implements DurableObject {
       return;
     }
 
+    const roomName = this.state.roomName;
     this.state = null;
+    await this.releaseRoomLease(roomName);
     await this.clearAlarm();
     await this.ctx.storage.deleteAll();
   }

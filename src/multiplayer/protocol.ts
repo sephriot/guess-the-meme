@@ -5,6 +5,13 @@
 
 export type ClientIntent = 'create' | 'join';
 
+/**
+ * The exact English copy shown whenever a free-plan guard refuses a new room
+ * or a new join. Shared so the Worker and the static site cannot drift.
+ */
+export const MULTIPLAYER_BUSY_MESSAGE =
+  'Multiplayer is busy right now. Try again later, or play solo.';
+
 export type PlayerRole = 'seated' | 'spectator';
 
 export type RoomPhase = 'lobby' | 'loading' | 'round' | 'reveal' | 'results';

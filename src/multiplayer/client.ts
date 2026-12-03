@@ -1,11 +1,12 @@
-import type {
-  ClientIntent,
-  ClientMessage,
-  ErrorCode,
-  LobbyMember,
-  PlayerRole,
-  RoomSnapshot,
-  ServerMessage,
+import {
+  MULTIPLAYER_BUSY_MESSAGE,
+  type ClientIntent,
+  type ClientMessage,
+  type ErrorCode,
+  type LobbyMember,
+  type PlayerRole,
+  type RoomSnapshot,
+  type ServerMessage,
 } from './protocol';
 
 /**
@@ -116,7 +117,7 @@ export function errorCopy(code: ErrorCode): string {
     case 'invalid-nickname':
       return 'Choose a nickname of 1-20 characters.';
     case 'quota-exhausted':
-      return 'Multiplayer is busy right now. Try again later, or play solo.';
+      return MULTIPLAYER_BUSY_MESSAGE;
     case 'bad-message':
     default:
       return 'Something went wrong. Try again, or play solo.';

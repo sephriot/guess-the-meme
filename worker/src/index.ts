@@ -1,16 +1,20 @@
 import { Room } from './room';
+import { isQuotaError } from './room/guardrails';
 import {
+  busyUpgradeResponse,
   healthResponse,
   jsonResponse,
   preflightResponse,
 } from './room/responses';
 import { routeRequest } from './room/routes';
+import { RoomRegistry } from './registry';
 
 export interface Env {
   ROOMS: DurableObjectNamespace;
+  REGISTRY: DurableObjectNamespace;
 }
 
-export { Room };
+export { Room, RoomRegistry };
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -30,7 +34,19 @@ export default {
         return healthResponse();
       case 'room': {
         const id = env.ROOMS.idFromName(route.roomName);
-        return env.ROOMS.get(id).fetch(request);
+
+        try {
+          return await env.ROOMS.get(id).fetch(request);
+        } catch (error) {
+          if (isQuotaError(error)) {
+            return busyUpgradeResponse();
+          }
+
+          return jsonResponse(
+            { error: 'The room server is unavailable. Try again, or play solo.' },
+            503,
+          );
+        }
       }
       case 'invalid-name':
         return jsonResponse({ error: 'Invalid room name.' }, 400);

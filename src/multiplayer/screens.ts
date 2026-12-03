@@ -244,26 +244,41 @@ function renderRunStarted(state: MultiplayerState): string {
 function renderError(state: MultiplayerState): string {
   const message =
     state.errorMessage ?? 'Something went wrong. Try again, or play solo.';
+  const busy = state.errorCode === 'quota-exhausted';
+  const title = busy ? 'Multiplayer is busy' : 'Could not connect';
   const joinButton =
-    state.errorCode === 'room-exists'
+    !busy && state.errorCode === 'room-exists'
       ? `
           <button type="button" class="button button--secondary" data-action="join-this-room">
             Join this room
           </button>
         `
       : '';
-
-  return `
-    <main class="screen screen--multiplayer">
-      <section class="panel panel--multiplayer panel--centered">
-        <p class="eyebrow">Play with friends</p>
-        <h1 class="title title--compact">Could not connect</h1>
-        <p class="mp-error mp-error--large" role="alert">${escapeHtml(message)}</p>
-        <div class="mp-actions">
-          ${joinButton}
+  const retryButton = busy
+    ? `
+          <button type="button" class="button button--primary" data-action="retry-connection">
+            Try again
+          </button>
+        `
+    : '';
+  const backButton = busy
+    ? ''
+    : `
           <button type="button" class="button button--primary" data-action="back-to-form">
             Try another room
           </button>
+        `;
+
+  return `
+    <main class="screen screen--multiplayer">
+      <section class="panel panel--multiplayer panel--centered"${busy ? ' data-busy="true"' : ''}>
+        <p class="eyebrow">Play with friends</p>
+        <h1 class="title title--compact">${title}</h1>
+        <p class="mp-error mp-error--large" role="alert">${escapeHtml(message)}</p>
+        <div class="mp-actions">
+          ${joinButton}
+          ${retryButton}
+          ${backButton}
           <button type="button" class="button button--ghost" data-action="play-solo">
             Play solo
           </button>

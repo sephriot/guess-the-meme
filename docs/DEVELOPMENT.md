@@ -52,6 +52,30 @@ cd worker && npx wrangler deploy --dry-run
 
 The static site reads the room server URL from `src/multiplayer/config.ts`: `VITE_MP_SERVER_URL` when set, otherwise `https://guess-the-meme-rooms.sephriot.workers.dev`. The Worker is deployed separately from the static site; a Worker failure never blocks the Pages deploy.
 
+### Free-plan guardrails
+
+The room server is built to stay on the Workers Free plan forever. It uses only SQLite-backed Durable Objects and has no paid plan, billing, or upgrade path. The numbers below were rechecked against the official Cloudflare documentation while implementing the guardrails (Workers limits and Durable Objects pricing, late 2026):
+
+| Free-plan limit | Value | Reset |
+|---|---|---|
+| Worker requests | 100,000 / day | 00:00 UTC |
+| Durable Object requests | 100,000 / day | 00:00 UTC |
+| Durable Object duration | 13,000 GB-s / day | 00:00 UTC |
+| SQLite row reads | 5 million / day | 00:00 UTC |
+| SQLite row writes | 100,000 / day | 00:00 UTC |
+| SQLite stored data | 5 GB total | — |
+
+Incoming WebSocket messages count as Durable Object requests at a 20:1 ratio; outgoing messages are free. Hibernation and alarm-based timers keep duration use low.
+
+The code enforces these conservative guardrails:
+
+- **Live-room cap: 20.** A single SQLite-backed `RoomRegistry` Durable Object keeps one small lease per live room. When 20 rooms are live, new rooms and new joins are refused. Each room releases its lease when its last connection closes or when the abandoned-room alarm deletes it. Leases older than 24 hours are pruned so a crashed room cannot pin a slot forever.
+- **Daily soft budget: 30,000 guarded create/join attempts.** Each attempt costs roughly one Worker request, two Durable Object requests (the room and the registry), and one registry row write. Refusing at 30,000 leaves substantial headroom under the 100,000 Worker-request and Durable Object-request limits, the 100,000 row writes, and the message traffic that follows. The counter rolls over at 00:00 UTC.
+- **Fail soft on quota errors.** If a registry check fails, a Durable Object call throws a quota-shaped error, or the Worker cannot verify capacity, the affected create/join is refused rather than retried without a guard. The server sends `quota-exhausted`; both the Worker and the static site use the exact copy “Multiplayer is busy right now. Try again later, or play solo.” The create/join screen offers Try again and Play solo, and solo play never contacts the Worker.
+- **In-progress rooms keep playing.** The cap and daily budget are checked only when a connection asks to create or join. Messages, alarms, and rounds already under way continue while the platform still accepts them.
+
+The registry is declared in its own `new_sqlite_classes` migration (`v2`) and bound as `REGISTRY` in `worker/wrangler.toml`. No new secret, payment method, or configuration flag is required.
+
 ## Optional Giphy API key (fallback)
 
 Playback does **not** use the Giphy API. For each stored `giphyId` the game builds the public MP4 URL directly:

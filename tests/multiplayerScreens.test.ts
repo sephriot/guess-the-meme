@@ -4,6 +4,7 @@ import {
   createMultiplayerState,
   type MultiplayerState,
 } from '../src/multiplayer/client';
+import { MULTIPLAYER_BUSY_MESSAGE } from '../src/multiplayer/protocol';
 import { renderMultiplayerScreen } from '../src/multiplayer/screens';
 import { renderStartScreen } from '../src/ui/screens';
 
@@ -171,5 +172,38 @@ describe('multiplayer status screens', () => {
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).not.toContain('<b>Alice</b>');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+});
+
+describe('multiplayer busy state', () => {
+  it('shows the exact busy copy and keeps a working path back to solo', () => {
+    const busy = applyServerMessage(lobbyState(), {
+      type: 'error',
+      code: 'quota-exhausted',
+      message: 'The free daily limit is exhausted.',
+    });
+    const html = renderMultiplayerScreen(busy);
+
+    expect(html).toContain('Multiplayer is busy');
+    expect(html).toContain(MULTIPLAYER_BUSY_MESSAGE);
+    expect(html).toContain('data-busy="true"');
+    expect(html).toContain('data-action="retry-connection"');
+    expect(html).toContain('data-action="play-solo"');
+    expect(html).not.toContain('data-action="back-to-form"');
+  });
+
+  it('uses the same busy copy for a create or join failure', () => {
+    const busy = applyServerMessage(
+      createMultiplayerState({ nickname: 'Alice', roomInput: 'movie-night' }),
+      {
+        type: 'error',
+        code: 'quota-exhausted',
+        message: 'The free daily limit is exhausted.',
+      },
+    );
+    const html = renderMultiplayerScreen(busy);
+
+    expect(html).toContain(MULTIPLAYER_BUSY_MESSAGE);
+    expect(html).toContain('data-action="play-solo"');
   });
 });
