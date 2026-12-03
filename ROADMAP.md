@@ -13,6 +13,7 @@ These are the rules for new work. Do not quietly trade them away for a feature.
 - Clips are streamed from Giphy at play time and are never stored in this repository. The game shows Giphy attribution. Do not scrape third-party meme encyclopedias or commit downloaded media.
 - Game rules — how a run is structured, how time and points work, and how the three wrong answers are chosen — stay independent of the user interface. Later modes, such as playing together, should reuse that core rather than rewrite it.
 - Prefer a simple, dependable front end over extra libraries, accounts, or a custom backend.
+- **$0 hosting: free tiers only.** Every part of the product, including a later multiplayer mode, must run on free plans with no paid upgrade path. If a free quota is exhausted, the feature pauses or falls back to solo play until the quota resets; it must never start a bill.
 
 ## What is in place
 
