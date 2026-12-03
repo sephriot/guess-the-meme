@@ -1,4 +1,10 @@
-import type { RoomState, ResumeTicket } from './state';
+import { ROUND_MS } from '../../../src/config';
+import type { PlayerRole } from '../../../src/multiplayer/protocol';
+import {
+  runIsInProgress,
+  type RoomState,
+  type ResumeTicket,
+} from './state';
 
 /**
  * How long a disconnected player keeps their seat while they come back with a
@@ -65,6 +71,64 @@ export function reservedSeatCount(
       ticket.role === 'seated' &&
       !connectedPlayerIds.has(ticket.playerId),
   ).length;
+}
+
+/** Spectator tokens keep their slot too, so the cap holds across a reload. */
+export function reservedSpectatorCount(
+  state: RoomState | null,
+  now: number,
+  connectedPlayerIds: ReadonlySet<string>,
+): number {
+  return tickets(state).filter(
+    (ticket) =>
+      ticket.expiresAt > now &&
+      ticket.role === 'spectator' &&
+      !connectedPlayerIds.has(ticket.playerId),
+  ).length;
+}
+
+/**
+ * Remember when a socket went away. A reconnect after more than one round
+ * loses the seat for the rest of the run, so the first disconnect time is kept.
+ */
+export function markResumeTicketDisconnected(
+  state: RoomState,
+  playerId: string,
+  now: number,
+): RoomState {
+  const current = tickets(state);
+  let changed = false;
+
+  const updated = current.map((ticket) => {
+    if (ticket.playerId !== playerId || ticket.disconnectedAt !== undefined) {
+      return ticket;
+    }
+
+    changed = true;
+    return { ...ticket, disconnectedAt: now };
+  });
+
+  return changed ? { ...state, resumeTickets: updated } : state;
+}
+
+/**
+ * A reconnect keeps the seat only if the run has not started or the player was
+ * away for no longer than one round. After that they watch the rest of the run.
+ */
+export function resumeRole(
+  ticket: ResumeTicket,
+  state: RoomState | null,
+  now: number,
+): PlayerRole {
+  if (ticket.role !== 'seated') {
+    return 'spectator';
+  }
+
+  if (!runIsInProgress(state) || ticket.disconnectedAt === undefined) {
+    return 'seated';
+  }
+
+  return now - ticket.disconnectedAt > ROUND_MS ? 'spectator' : 'seated';
 }
 
 /**

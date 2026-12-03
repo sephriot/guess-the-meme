@@ -38,8 +38,11 @@ import {
 } from './room/scoring';
 import {
   findResumeTicket,
+  markResumeTicketDisconnected,
   pruneResumeTickets,
   reservedSeatCount,
+  reservedSpectatorCount,
+  resumeRole,
   updateResumeTicket,
   withResumeTicket,
   withoutResumeTicket,
@@ -50,10 +53,12 @@ import {
   buildRoomSnapshot,
   clearReadyFlags,
   decideCreate,
-  decideJoin,
+  decideJoinRole,
+  MAX_SPECTATORS,
   normalizeNickname,
   roomPhase,
   runIsInProgress,
+  spectatorCount,
   type RoomMember,
   type RoomState,
   type ResumeTicket,
@@ -381,19 +386,14 @@ export class Room implements DurableObject {
 
     const connectedIds = new Set(members.map((member) => member.playerId));
     const reservedSeats = reservedSeatCount(this.state, now, connectedIds);
-    const decision = decideJoin(
+    const reservedSpectators = reservedSpectatorCount(
       this.state,
-      connections,
-      members,
-      reservedSeats,
+      now,
+      connectedIds,
     );
+    const state = this.state;
 
-    if (!decision.ok) {
-      if (decision.code === 'room-full') {
-        sendError(ws, 'room-full', 'This room is full.', CLOSE_ROOM_FULL);
-        return;
-      }
-
+    if (state === null || connections < 1) {
       sendError(
         ws,
         'room-not-found',
@@ -403,14 +403,27 @@ export class Room implements DurableObject {
       return;
     }
 
-    const identity = this.newPlayer(nickname, now);
+    const decision = decideJoinRole(
+      state,
+      members,
+      reservedSeats,
+      reservedSpectators,
+    );
+
+    if (!decision.ok) {
+      sendError(ws, 'room-full', 'This room is full.', CLOSE_ROOM_FULL);
+      return;
+    }
+
+    const identity = this.newPlayer(nickname, now, decision.role);
     this.attachPlayer(ws, attachment, identity);
+    const roomName = state.roomName;
     const token = await this.issueResumeToken(identity, now);
     this.sendWelcome(
       ws,
       identity.playerId,
       identity.role,
-      decision.state.roomName,
+      roomName,
       token,
     );
     this.broadcastLobby();
@@ -428,6 +441,26 @@ export class Room implements DurableObject {
   ): Promise<void> {
     if (this.state === null) {
       return;
+    }
+
+    const now = Date.now();
+    const role = resumeRole(ticket, this.state, now);
+
+    // A seated player who was away for more than one round comes back as a
+    // spectator. If the spectator area is already full, the rejoin is refused.
+    if (role === 'spectator' && ticket.role === 'seated') {
+      const members = this.currentMembers(ws);
+      const connectedIds = new Set(members.map((member) => member.playerId));
+      const reservedSpectators = reservedSpectatorCount(
+        this.state,
+        now,
+        connectedIds,
+      );
+
+      if (spectatorCount(members) + reservedSpectators >= MAX_SPECTATORS) {
+        sendError(ws, 'room-full', 'This room is full.', CLOSE_ROOM_FULL);
+        return;
+      }
     }
 
     // A flaky network can leave the old socket visible for a moment. The new
@@ -454,12 +487,11 @@ export class Room implements DurableObject {
       }
     }
 
-    const now = Date.now();
     const identity: ResumeIdentity = {
       playerId: ticket.playerId,
       nickname: ticket.nickname,
-      role: ticket.role,
-      ready: ticket.ready,
+      role,
+      ready: role === 'seated' ? ticket.ready : false,
       joinedAt: ticket.joinedAt,
     };
 
@@ -476,11 +508,15 @@ export class Room implements DurableObject {
     await this.maybeStartRun();
   }
 
-  private newPlayer(nickname: string, now: number): ResumeIdentity {
+  private newPlayer(
+    nickname: string,
+    now: number,
+    role: PlayerRole = 'seated',
+  ): ResumeIdentity {
     return {
       playerId: crypto.randomUUID(),
       nickname,
-      role: 'seated',
+      role,
       ready: false,
       joinedAt: now,
     };
@@ -1028,8 +1064,27 @@ export class Room implements DurableObject {
   }
 
   private async handleSocketGone(ws: WebSocket): Promise<void> {
-    if (!isJoined(socketAttachment(ws))) {
+    const attachment = socketAttachment(ws);
+
+    if (!isJoined(attachment)) {
       return;
+    }
+
+    const stillConnected = this.currentMembers(ws).some(
+      (member) => member.playerId === attachment.playerId,
+    );
+
+    if (this.state !== null && !stillConnected) {
+      const nextState = markResumeTicketDisconnected(
+        this.state,
+        attachment.playerId,
+        Date.now(),
+      );
+
+      if (nextState !== this.state) {
+        this.state = nextState;
+        await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+      }
     }
 
     await this.releaseSocket(ws);

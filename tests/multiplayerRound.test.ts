@@ -209,6 +209,22 @@ describe('multiplayer round screen', () => {
     expect(html).not.toMatch(/>\s*(Skip|Next)[^<]*</i);
   });
 
+  it('shows the clip to a spectator with every answer locked', () => {
+    const remote = adapter('spectator-a');
+    start(remote);
+
+    const html = renderMultiplayerRoundScreen(remote.view(2_000), {
+      mediaError: null,
+      canAnswer: false,
+      spectator: true,
+    });
+
+    expect(html).toContain('data-media-stage');
+    expect(html).toContain('class="answers"');
+    expect(html.match(/disabled/g)).toHaveLength(4);
+    expect(html).toContain('Time left');
+  });
+
   it('shows the table to a spectator without giving them a result', () => {
     const remote = adapter('spectator-a');
     start(remote);

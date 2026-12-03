@@ -13,6 +13,9 @@ import type { ScoreTable } from './scoring';
 /** A room never seats more than this many players. */
 export const MAX_SEATED_PLAYERS = 8;
 
+/** A room never accepts more than this many spectators at once. */
+export const MAX_SPECTATORS = 8;
+
 /** A run needs at least this many seated players before anyone can start. */
 export const MIN_SEATED_PLAYERS = 2;
 
@@ -28,6 +31,8 @@ export interface ResumeTicket {
   ready: boolean;
   joinedAt: number;
   expiresAt: number;
+  /** Set when the socket went away, so a long absence can cost the seat. */
+  disconnectedAt?: number;
 }
 
 /**
@@ -72,6 +77,10 @@ export type SeatDecision =
   | { ok: true }
   | { ok: false; code: 'room-full' };
 
+export type JoinRoleDecision =
+  | { ok: true; role: PlayerRole }
+  | { ok: false; code: 'room-full' };
+
 export type JoinDecision =
   | { ok: true; state: RoomState }
   | { ok: false; code: 'room-not-found' | 'room-full' };
@@ -114,6 +123,32 @@ export function decideSeat(
   return isRoomFull(members, reservedSeats)
     ? { ok: false, code: 'room-full' }
     : { ok: true };
+}
+
+export function spectatorCount(members: readonly RoomMember[]): number {
+  return members.filter((member) => member.role === 'spectator').length;
+}
+
+/**
+ * Before a run, a join takes a free seat. Once the run has started, a new
+ * arrival may only watch, up to the spectator cap. A finished run reopens the
+ * lobby, so a rematch join takes a seat again.
+ */
+export function decideJoinRole(
+  state: RoomState | null,
+  members: readonly RoomMember[],
+  reservedSeats = 0,
+  reservedSpectators = 0,
+): JoinRoleDecision {
+  if (runIsInProgress(state)) {
+    return spectatorCount(members) + reservedSpectators >= MAX_SPECTATORS
+      ? { ok: false, code: 'room-full' }
+      : { ok: true, role: 'spectator' };
+  }
+
+  return isRoomFull(members, reservedSeats)
+    ? { ok: false, code: 'room-full' }
+    : { ok: true, role: 'seated' };
 }
 
 /**
