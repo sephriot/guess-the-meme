@@ -66,9 +66,22 @@ Do not echo the key in CI logs or issue comments. Do not commit `.env*` files.
 
 ## Deployment
 
-The site is served from **GitHub Pages**. Ticket **M0.3** adds the GitHub Actions workflow that installs, tests, and builds on pull requests and deploys `main` to Pages. After the first successful workflow, set **Settings → Pages → Source: GitHub Actions**.
+The site is served from **GitHub Pages** through GitHub Actions. The workflow lives at [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml):
 
-The Pages build reads `VITE_GIPHY_API_KEY` from repository secrets. Builds without the secret (for example, pull requests from forks) must still succeed; only media loading at runtime is affected.
+- **Pull requests:** installs dependencies with `npm ci`, runs `npm test`, then `npm run build`.
+- **Push to `main`:** does the same, uploads `dist/` as the Pages artifact, and deploys it with `actions/deploy-pages`.
+
+The build step receives `VITE_GIPHY_API_KEY` from the repository Actions secret of the same name. The secret is never echoed, printed, or dumped in the logs. Builds without it — for example, pull requests from forks — still succeed; only media loading at runtime is affected.
+
+### Enable GitHub Pages
+
+After the first successful workflow run, the repository owner must enable Pages once:
+
+1. Open **Settings → Pages**.
+2. Set **Source** to **GitHub Actions**.
+3. Re-run the workflow (or push to `main`) to publish the site.
+
+No custom domain is configured in v1.
 
 ## Docs
 
