@@ -2,7 +2,7 @@ import { fetchGifMp4Url, GiphyError, type GiphyErrorCode } from '../data/giphy';
 import { blurForTime } from '../game/scoring';
 import type { Meme } from '../types';
 
-export const MEDIA_LOAD_FALLBACK_MS = 3_000;
+export const MEDIA_LOAD_FALLBACK_MS = 8_000;
 export const REDUCED_MOTION_BLUR_SCALE = 0.25;
 export const MEDIA_SKIP_OPTION_ID = '__media_unavailable__';
 const MP4_PRELOAD_TIMEOUT_MS = 10_000;
@@ -166,6 +166,8 @@ export class MemeMediaPlayer {
 
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
+  private loadCleanup: (() => void) | null = null;
+
   private ready = false;
 
   private revealed = false;
@@ -213,11 +215,18 @@ export class MemeMediaPlayer {
     }
 
     this.loadingElement = container.querySelector<HTMLElement>('[data-media-loading]');
-    this.setLoading(!this.ready);
 
     if (meme.id !== this.currentMemeId) {
       this.load(meme);
+      return;
     }
+
+    if (!this.ready && !this.errorReported && this.hasReadyFrame()) {
+      this.markReady();
+      return;
+    }
+
+    this.setLoading(!this.ready);
   }
 
   setElapsed(elapsedMs: number): void {
@@ -294,21 +303,44 @@ export class MemeMediaPlayer {
   }
 
   private watchLoad(token: number): void {
-    this.video.addEventListener(
-      'loadeddata',
-      () => {
-        if (token === this.loadToken) {
-          this.markReady();
-        }
-      },
-      { once: true },
-    );
+    this.clearLoadWatchers();
 
-    this.fallbackTimer = setTimeout(() => {
+    const handleReady = (): void => {
       if (token === this.loadToken) {
         this.markReady();
       }
+    };
+
+    const events: Array<keyof HTMLMediaElementEventMap> = ['loadeddata', 'canplay', 'playing'];
+
+    for (const eventName of events) {
+      this.video.addEventListener(eventName, handleReady);
+    }
+
+    this.loadCleanup = () => {
+      for (const eventName of events) {
+        this.video.removeEventListener(eventName, handleReady);
+      }
+    };
+
+    this.fallbackTimer = setTimeout(() => {
+      if (token !== this.loadToken || this.ready || this.errorReported) {
+        return;
+      }
+
+      if (this.hasReadyFrame()) {
+        this.markReady();
+        return;
+      }
+
+      const meme = this.currentMeme;
+      const fallbackAvailable = !this.usingFallback && meme !== null && hasLocalFallback(meme);
+      this.reportError(createMediaError('LOAD_FAILED', fallbackAvailable));
     }, MEDIA_LOAD_FALLBACK_MS);
+
+    if (this.hasReadyFrame()) {
+      handleReady();
+    }
   }
 
   private resolveSource(meme: Meme, token: number): void {
@@ -348,6 +380,10 @@ export class MemeMediaPlayer {
     this.video.src = src;
     this.video.load();
     this.safePlay();
+
+    if (this.hasReadyFrame()) {
+      this.markReady();
+    }
   }
 
   private safePlay(): void {
@@ -421,11 +457,24 @@ export class MemeMediaPlayer {
     }
   }
 
-  private clearFallback(): void {
+  private hasReadyFrame(): boolean {
+    return this.video.readyState >= 2;
+  }
+
+  private clearLoadWatchers(): void {
     if (this.fallbackTimer !== null) {
       clearTimeout(this.fallbackTimer);
       this.fallbackTimer = null;
     }
+
+    if (this.loadCleanup !== null) {
+      this.loadCleanup();
+      this.loadCleanup = null;
+    }
+  }
+
+  private clearFallback(): void {
+    this.clearLoadWatchers();
   }
 }
 

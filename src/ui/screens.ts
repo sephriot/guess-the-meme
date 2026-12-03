@@ -172,8 +172,8 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
       <div class="round-footer__reveal">
         <p class="result ${round.correct ? 'result--correct' : 'result--wrong'}">${headline}</p>
         <p class="result__answer">The answer was <strong>${escapeHtml(round.meme.name)}</strong>.</p>
-        <button type="button" class="button button--primary" data-action="next">${
-          isLastRound ? 'See results' : 'Next'
+        <button type="button" class="button button--ghost round-footer__skip" data-action="next">${
+          isLastRound ? 'Skip to results' : 'Skip'
         }</button>
       </div>
     `;

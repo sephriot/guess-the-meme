@@ -247,6 +247,8 @@ class GameStore {
   }
 }
 
+const REVEAL_ADVANCE_MS = 1500;
+
 export function mountGame({
   root,
   engine,
@@ -255,6 +257,26 @@ export function mountGame({
   storage,
 }: MountGameOptions): GameHandle {
   const store = new GameStore(engine, memes, now, resolveStorage(storage));
+  let revealStartedAt: number | null = null;
+
+  const maybeAutoAdvance = (nowMs: number): void => {
+    const snapshot = store.snapshot;
+
+    if (snapshot.state !== 'reveal') {
+      revealStartedAt = null;
+      return;
+    }
+
+    if (revealStartedAt === null) {
+      revealStartedAt = nowMs;
+      return;
+    }
+
+    if (nowMs - revealStartedAt >= REVEAL_ADVANCE_MS) {
+      revealStartedAt = null;
+      store.next();
+    }
+  };
 
   const updateTimer = (snapshot: GameSnapshot): void => {
     const timer = root.querySelector<HTMLElement>('[data-timer]');
@@ -326,13 +348,32 @@ export function mountGame({
       return;
     }
 
+    const snapshot = store.snapshot;
+
+    if (snapshot.state === 'reveal') {
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+        const target = event.target;
+
+        if (
+          target instanceof HTMLButtonElement &&
+          target.dataset.action === 'next'
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+        revealStartedAt = null;
+        store.next();
+      }
+
+      return;
+    }
+
     const optionIndex = Number.parseInt(event.key, 10) - 1;
 
     if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex > 3) {
       return;
     }
-
-    const snapshot = store.snapshot;
 
     if (snapshot.state !== 'playing' || snapshot.round === null) {
       return;
@@ -423,7 +464,10 @@ export function mountGame({
 
   return {
     subscribe: (listener) => store.subscribe(listener),
-    tick: (nowMs) => store.tick(nowMs),
+    tick: (nowMs) => {
+      store.tick(nowMs);
+      maybeAutoAdvance(nowMs);
+    },
     destroy: () => {
       unsubscribe();
       root.removeEventListener('click', handleClick);
