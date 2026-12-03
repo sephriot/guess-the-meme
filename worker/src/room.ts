@@ -1,4 +1,3 @@
-import { ROUND_MS } from '../../src/config';
 import { memes } from '../../src/data/loadMemes';
 import type {
   ErrorCode,
@@ -52,16 +51,22 @@ import {
   buildLobbyMessage,
   buildRoomSnapshot,
   clearReadyFlags,
+  decideAbandonedCleanup,
+  decideCloseCleanup,
   decideCreate,
   decideJoinRole,
   MAX_SPECTATORS,
   normalizeNickname,
+  roomCleanupDeadline,
   roomPhase,
   runIsInProgress,
   spectatorCount,
+  takeSocketAction,
+  touchRoom,
   type RoomMember,
   type RoomState,
   type ResumeTicket,
+  type SocketActionWindow,
 } from './room/state';
 
 const ROOM_STATE_KEY = 'room';
@@ -70,6 +75,7 @@ const ROOM_PATH_PATTERN = /^\/room\/([^/]+)\/?$/;
 const CLOSE_ROOM_EXISTS = 4001;
 const CLOSE_ROOM_NOT_FOUND = 4002;
 const CLOSE_ROOM_FULL = 4003;
+const CLOSE_ROOM_ABANDONED = 4008;
 const CLOSE_INVALID_NAME = 4400;
 
 /**
@@ -101,6 +107,8 @@ interface SocketAttachment {
   role?: PlayerRole;
   ready?: boolean;
   joinedAt?: number;
+  /** Rolling budget for joins and answers on this socket. */
+  actions?: SocketActionWindow;
 }
 
 function messageText(message: string | ArrayBuffer): string {
@@ -216,7 +224,12 @@ export class Room implements DurableObject {
       return;
     }
 
-    const attachment = socketAttachment(ws);
+    let attachment = socketAttachment(ws);
+    const now = Date.now();
+
+    if (this.state !== null) {
+      await this.touchActivity(now);
+    }
 
     if (decoded.type === 'hello') {
       if (isJoined(attachment)) {
@@ -224,6 +237,11 @@ export class Room implements DurableObject {
         return;
       }
 
+      if (!this.allowSocketAction(ws, now)) {
+        return;
+      }
+
+      attachment = socketAttachment(ws);
       await this.handleHello(ws, decoded, attachment);
       return;
     }
@@ -239,12 +257,16 @@ export class Room implements DurableObject {
     }
 
     if (decoded.type === 'clip-ready' || decoded.type === 'clip-failed') {
-      await this.handleClipSignal(ws, decoded.roundIndex, Date.now());
+      await this.handleClipSignal(ws, decoded.roundIndex, now);
       return;
     }
 
     if (decoded.type === 'answer') {
-      await this.handleAnswer(ws, decoded.optionId, Date.now());
+      if (!this.allowSocketAction(ws, now)) {
+        return;
+      }
+
+      await this.handleAnswer(ws, decoded.optionId, now);
       return;
     }
 
@@ -269,20 +291,40 @@ export class Room implements DurableObject {
   }
 
   /**
-   * One alarm owns the official clock. It is the clip-wait timeout, the round
-   * deadline, or the reveal pause, depending on the persisted phase, so the
-   * object can hibernate between events instead of ticking every frame.
+   * One alarm owns both the official round clock and the abandoned-room
+   * cleanup. Whichever deadline is earlier is scheduled, so hibernation still
+   * uses a single wake-up at a time.
    */
   async alarm(): Promise<void> {
-    const round = this.state?.round;
+    const state = this.state;
 
-    if (this.state === null || round === undefined) {
+    if (state === null) {
+      await this.clearAlarm();
       return;
     }
 
     const now = Date.now();
 
+    if (decideAbandonedCleanup(state, now) === 'delete') {
+      await this.expireAbandonedRoom();
+      return;
+    }
+
+    const round = state.round;
+
+    if (round === undefined || state.runEndedAt !== undefined) {
+      await this.scheduleNextAlarm(now);
+      return;
+    }
+
     if (round.phase === 'waiting') {
+      const deadline = state.clipWaitDeadline ?? now;
+
+      if (now < deadline) {
+        await this.scheduleNextAlarm(now);
+        return;
+      }
+
       await this.startRound(now);
       return;
     }
@@ -291,11 +333,18 @@ export class Room implements DurableObject {
       const deadline = roundDeadline(round);
 
       if (deadline !== null && now < deadline) {
-        await this.scheduleAlarm(deadline);
+        await this.scheduleNextAlarm(now);
         return;
       }
 
       await this.endRound(now);
+      return;
+    }
+
+    const revealAt = (round.endedAt ?? now) + REVEAL_PAUSE_MS;
+
+    if (now < revealAt) {
+      await this.scheduleNextAlarm(now);
       return;
     }
 
@@ -373,6 +422,7 @@ export class Room implements DurableObject {
       // Store the room and its first ticket together so a resumed connection
       // never sees a half-created room.
       const token = await this.issueResumeToken(identity, now);
+      await this.scheduleNextAlarm(now);
       this.sendWelcome(
         ws,
         identity.playerId,
@@ -613,6 +663,7 @@ export class Room implements DurableObject {
     // scores replace the old ones, and the room returns to the loading phase.
     delete nextState.runEndedAt;
     delete nextState.round;
+    delete nextState.clipWaitDeadline;
 
     this.state = nextState;
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
@@ -633,10 +684,14 @@ export class Room implements DurableObject {
     }
 
     const round = createClipWaitRound(index, this.currentMembers());
-    this.state = { ...this.state, round };
+    this.state = {
+      ...this.state,
+      round,
+      clipWaitDeadline: now + CLIP_WAIT_TIMEOUT_MS,
+    };
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
     this.broadcastRoundWait(round);
-    await this.scheduleAlarm(now + CLIP_WAIT_TIMEOUT_MS);
+    await this.scheduleNextAlarm(now);
   }
 
   private broadcastRunPlan(plan: RunPlan): void {
@@ -703,10 +758,12 @@ export class Room implements DurableObject {
       return;
     }
 
-    this.state = { ...state, round };
+    const nextState: RoomState = { ...state, round };
+    delete nextState.clipWaitDeadline;
+    this.state = nextState;
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
     this.broadcastRoundStart(round);
-    await this.scheduleAlarm(now + ROUND_MS);
+    await this.scheduleNextAlarm(now);
   }
 
   private async handleAnswer(
@@ -786,7 +843,7 @@ export class Room implements DurableObject {
     this.sendToJoined(
       JSON.stringify(buildRoundReveal(state.runPlan, round, scores)),
     );
-    await this.scheduleAlarm(now + REVEAL_PAUSE_MS);
+    await this.scheduleNextAlarm(now);
   }
 
   /** The reveal pause is server-owned too; only its alarm opens the next round. */
@@ -822,7 +879,9 @@ export class Room implements DurableObject {
     // Ready flags are per-run: the results screen becomes a fresh rematch
     // lobby, so every seated player confirms again for the next run.
     this.resetSocketReadyFlags();
-    this.state = clearReadyFlags({ ...state, runEndedAt: now });
+    const nextState: RoomState = { ...state, runEndedAt: now };
+    delete nextState.clipWaitDeadline;
+    this.state = clearReadyFlags(nextState);
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
 
     const leaderboard = buildLeaderboard(this.state.scores ?? {});
@@ -840,7 +899,7 @@ export class Room implements DurableObject {
     };
 
     this.sendToJoined(JSON.stringify(message));
-    await this.clearAlarm();
+    await this.scheduleNextAlarm(now);
   }
 
   /** Every live socket starts the rematch lobby unready. */
@@ -887,6 +946,52 @@ export class Room implements DurableObject {
     this.sendToJoined(JSON.stringify(message));
   }
 
+  /** The next official round clock event, if the run still needs one. */
+  private roundAlarmAt(now: number): number | null {
+    const state = this.state;
+
+    if (state === null || state.runEndedAt !== undefined) {
+      return null;
+    }
+
+    const round = state.round;
+
+    if (round === undefined) {
+      return null;
+    }
+
+    switch (round.phase) {
+      case 'waiting':
+        return state.clipWaitDeadline ?? now;
+      case 'playing':
+        return roundDeadline(round);
+      case 'reveal':
+        return (round.endedAt ?? now) + REVEAL_PAUSE_MS;
+    }
+  }
+
+  /**
+   * The single Durable Object alarm serves both the round clock and abandoned
+   * room cleanup, so always schedule whichever deadline comes first.
+   */
+  private async scheduleNextAlarm(now: number): Promise<void> {
+    const state = this.state;
+
+    if (state === null) {
+      await this.clearAlarm();
+      return;
+    }
+
+    const deadlines = [roomCleanupDeadline(state)];
+    const roundAt = this.roundAlarmAt(now);
+
+    if (roundAt !== null) {
+      deadlines.push(roundAt);
+    }
+
+    await this.scheduleAlarm(Math.min(...deadlines));
+  }
+
   private async scheduleAlarm(at: number): Promise<void> {
     if (typeof this.ctx.storage.setAlarm === 'function') {
       await this.ctx.storage.setAlarm(at);
@@ -897,6 +1002,71 @@ export class Room implements DurableObject {
     if (typeof this.ctx.storage.deleteAlarm === 'function') {
       await this.ctx.storage.deleteAlarm();
     }
+  }
+
+  /** Persist client activity, then push the cleanup deadline forward. */
+  private async touchActivity(now: number): Promise<void> {
+    if (this.state === null) {
+      return;
+    }
+
+    const nextState = touchRoom(this.state, now);
+
+    if (nextState !== this.state) {
+      this.state = nextState;
+      await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+    }
+
+    await this.scheduleNextAlarm(now);
+  }
+
+  /** Spend one answer or join from the socket's light rolling budget. */
+  private allowSocketAction(ws: WebSocket, now: number): boolean {
+    const attachment = socketAttachment(ws);
+
+    if (attachment === null) {
+      return true;
+    }
+
+    const decision = takeSocketAction(attachment.actions, now);
+
+    if (decision.window !== attachment.actions) {
+      ws.serializeAttachment({
+        ...attachment,
+        actions: decision.window,
+      } satisfies SocketAttachment);
+    }
+
+    return decision.allowed;
+  }
+
+  /**
+   * Abandoned rooms close every remaining socket and clear all state, so an
+   * object whose sockets never closed cleanly cannot keep storage forever.
+   */
+  private async expireAbandonedRoom(): Promise<void> {
+    this.state = null;
+    await this.clearAlarm();
+
+    for (const socket of this.ctx.getWebSockets()) {
+      const attachment = socketAttachment(socket);
+
+      try {
+        if (attachment !== null) {
+          socket.serializeAttachment({
+            roomName: attachment.roomName,
+            role: 'seated',
+            ready: false,
+          } satisfies SocketAttachment);
+        }
+
+        socket.close(CLOSE_ROOM_ABANDONED, 'Room abandoned');
+      } catch {
+        // A socket that is already closing does not stop the cleanup.
+      }
+    }
+
+    await this.ctx.storage.deleteAll();
   }
 
   /** A drop can satisfy the clip wait or the all-answered rule right away. */
@@ -1070,6 +1240,12 @@ export class Room implements DurableObject {
       return;
     }
 
+    const now = Date.now();
+
+    if (this.state !== null) {
+      await this.touchActivity(now);
+    }
+
     const stillConnected = this.currentMembers(ws).some(
       (member) => member.playerId === attachment.playerId,
     );
@@ -1078,7 +1254,7 @@ export class Room implements DurableObject {
       const nextState = markResumeTicketDisconnected(
         this.state,
         attachment.playerId,
-        Date.now(),
+        now,
       );
 
       if (nextState !== this.state) {
@@ -1099,7 +1275,8 @@ export class Room implements DurableObject {
     }
 
     const others = this.currentMembers(ws).length;
-    if (others > 0 || this.state === null) {
+
+    if (this.state === null || decideCloseCleanup(others) === 'keep') {
       return;
     }
 

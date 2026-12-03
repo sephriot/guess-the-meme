@@ -22,6 +22,26 @@ export const MIN_SEATED_PLAYERS = 2;
 /** Nicknames are display labels, trimmed to this length before joining. */
 export const NICKNAME_MAX_LENGTH = 20;
 
+/** A room with no client activity for this long is abandoned and deleted. */
+export const ROOM_ABANDONED_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** A light per-socket budget for joins and answers. */
+export const SOCKET_ACTION_WINDOW_MS = 1_000;
+export const SOCKET_ACTION_LIMIT = 8;
+
+export type RoomCleanupAction = 'keep' | 'delete';
+
+/** A rolling, per-socket allowance for actions that should not be spammed. */
+export interface SocketActionWindow {
+  startedAt: number;
+  count: number;
+}
+
+export interface SocketActionDecision {
+  allowed: boolean;
+  window: SocketActionWindow;
+}
+
 /** A short-lived claim on a player identity, including their seat and ready flag. */
 export interface ResumeTicket {
   token: string;
@@ -54,6 +74,10 @@ export interface RoomState {
   scores?: ScoreTable;
   /** Set once the final reveal has been sent. */
   runEndedAt?: number;
+  /** Last client activity, used by the abandoned-room cleanup alarm. */
+  lastActivityAt?: number;
+  /** Absolute end of the current clip-load wait, so it never slides. */
+  clipWaitDeadline?: number;
   /** Short-lived tokens that keep seats reserved across a disconnect. */
   resumeTickets?: ResumeTicket[];
 }
@@ -240,6 +264,67 @@ export function runIsInProgress(state: RoomState | null): boolean {
 /** A finished run leaves the room in a lobby-like rematch state. */
 export function isRematchLobby(state: RoomState | null): boolean {
   return state?.runEndedAt !== undefined;
+}
+
+/** Creation counts as the first activity, so every room has a cleanup clock. */
+export function lastActivityAt(state: RoomState): number {
+  return state.lastActivityAt ?? state.createdAt;
+}
+
+/** When an otherwise silent room should be deleted. */
+export function roomCleanupDeadline(state: RoomState): number {
+  return lastActivityAt(state) + ROOM_ABANDONED_TIMEOUT_MS;
+}
+
+/** True once the room has gone a full abandoned-room timeout without activity. */
+export function isRoomAbandoned(state: RoomState, now: number): boolean {
+  return now >= roomCleanupDeadline(state);
+}
+
+/** Record client activity without touching any other room field. */
+export function touchRoom(state: RoomState, now: number): RoomState {
+  return state.lastActivityAt === now ? state : { ...state, lastActivityAt: now };
+}
+
+/**
+ * A room exists only while at least one joined connection remains. The last
+ * close therefore reports "delete" so its name and storage are freed at once.
+ */
+export function decideCloseCleanup(
+  remainingConnections: number,
+): RoomCleanupAction {
+  return remainingConnections > 0 ? 'keep' : 'delete';
+}
+
+/** The cleanup alarm reports "delete" only after a silent timeout. */
+export function decideAbandonedCleanup(
+  state: RoomState,
+  now: number,
+): RoomCleanupAction {
+  return isRoomAbandoned(state, now) ? 'delete' : 'keep';
+}
+
+/**
+ * Spend one action from the socket's rolling window. A stale window starts
+ * over; an exhausted one rejects the action without extending itself.
+ */
+export function takeSocketAction(
+  window: SocketActionWindow | undefined,
+  now: number,
+): SocketActionDecision {
+  if (
+    window === undefined ||
+    now < window.startedAt ||
+    now - window.startedAt >= SOCKET_ACTION_WINDOW_MS
+  ) {
+    return { allowed: true, window: { startedAt: now, count: 1 } };
+  }
+
+  if (window.count >= SOCKET_ACTION_LIMIT) {
+    return { allowed: false, window };
+  }
+
+  return { allowed: true, window: { ...window, count: window.count + 1 } };
 }
 
 /**

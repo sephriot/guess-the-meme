@@ -4,16 +4,25 @@ import {
   buildLobbyMessage,
   buildRoomSnapshot,
   clearReadyFlags,
+  decideAbandonedCleanup,
+  decideCloseCleanup,
   decideCreate,
   decideJoin,
   isRematchLobby,
+  isRoomAbandoned,
   isRoomFull,
   MAX_SEATED_PLAYERS,
   normalizeNickname,
+  roomCleanupDeadline,
   roomIsActive,
   roomPhase,
+  ROOM_ABANDONED_TIMEOUT_MS,
   runIsInProgress,
   seatedCount,
+  SOCKET_ACTION_LIMIT,
+  SOCKET_ACTION_WINDOW_MS,
+  takeSocketAction,
+  touchRoom,
   type RoomMember,
   type RoomState,
   type ResumeTicket,
@@ -103,6 +112,67 @@ describe('room create and join decisions', () => {
       ok: true,
       state: { roomName: 'friday-night', createdAt: NOW + 10 },
     });
+  });
+
+  it('reports delete when the last connection closes', () => {
+    const stale = createFreeRoom('friday-night');
+
+    expect(decideCloseCleanup(1)).toBe('keep');
+    expect(decideCloseCleanup(0)).toBe('delete');
+    expect(decideCreate(stale, 0, 'friday-night', NOW + 10)).toEqual({
+      ok: true,
+      state: { roomName: 'friday-night', createdAt: NOW + 10 },
+    });
+  });
+});
+
+describe('abandoned room cleanup', () => {
+  it('deletes only after a full silent timeout', () => {
+    const state = createFreeRoom('friday-night');
+
+    expect(roomCleanupDeadline(state)).toBe(NOW + ROOM_ABANDONED_TIMEOUT_MS);
+    expect(isRoomAbandoned(state, NOW + ROOM_ABANDONED_TIMEOUT_MS - 1)).toBe(
+      false,
+    );
+    expect(decideAbandonedCleanup(state, NOW + ROOM_ABANDONED_TIMEOUT_MS)).toBe(
+      'delete',
+    );
+  });
+
+  it('restarts the deadline when activity is recorded', () => {
+    const state = createFreeRoom('friday-night');
+    const later = NOW + 10 * 60 * 1000;
+    const touched = touchRoom(state, later);
+
+    expect(touched.lastActivityAt).toBe(later);
+    expect(roomCleanupDeadline(touched)).toBe(
+      later + ROOM_ABANDONED_TIMEOUT_MS,
+    );
+    expect(isRoomAbandoned(touched, NOW + ROOM_ABANDONED_TIMEOUT_MS)).toBe(
+      false,
+    );
+    expect(decideAbandonedCleanup(touched, later + ROOM_ABANDONED_TIMEOUT_MS)).toBe(
+      'delete',
+    );
+  });
+});
+
+describe('socket action rate limit', () => {
+  it('allows a light burst, rejects the next action, then resets', () => {
+    let decision = takeSocketAction(undefined, NOW);
+
+    expect(decision.allowed).toBe(true);
+
+    for (let count = 1; count < SOCKET_ACTION_LIMIT; count += 1) {
+      decision = takeSocketAction(decision.window, NOW);
+      expect(decision.allowed).toBe(true);
+    }
+
+    expect(decision.window.count).toBe(SOCKET_ACTION_LIMIT);
+    expect(takeSocketAction(decision.window, NOW).allowed).toBe(false);
+    expect(
+      takeSocketAction(decision.window, NOW + SOCKET_ACTION_WINDOW_MS).allowed,
+    ).toBe(true);
   });
 });
 
