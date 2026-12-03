@@ -1,15 +1,19 @@
 import type {
   ErrorCode,
   HelloMessage,
-  LobbyMember,
+  PlayerRole,
   ServerMessage,
   WelcomeMessage,
 } from '../../src/multiplayer/protocol';
 import { decodeClientMessage } from './room/messages';
 import { normalizeRoomName } from './room/name';
 import {
+  buildLobbyMessage,
+  buildRoomSnapshot,
   decideCreate,
   decideJoin,
+  normalizeNickname,
+  type RoomMember,
   type RoomState,
 } from './room/state';
 
@@ -18,12 +22,15 @@ const ROOM_PATH_PATTERN = /^\/room\/([^/]+)\/?$/;
 
 const CLOSE_ROOM_EXISTS = 4001;
 const CLOSE_ROOM_NOT_FOUND = 4002;
+const CLOSE_ROOM_FULL = 4003;
 const CLOSE_INVALID_NAME = 4400;
 
 interface SocketAttachment {
   roomName: string;
   playerId?: string;
   nickname?: string;
+  role?: PlayerRole;
+  ready?: boolean;
   joinedAt?: number;
 }
 
@@ -57,6 +64,18 @@ function isJoined(
   attachment: SocketAttachment | null,
 ): attachment is SocketAttachment & { playerId: string } {
   return typeof attachment?.playerId === 'string';
+}
+
+function memberFromAttachment(
+  attachment: SocketAttachment & { playerId: string },
+): RoomMember {
+  return {
+    playerId: attachment.playerId,
+    nickname: attachment.nickname ?? '',
+    role: attachment.role === 'spectator' ? 'spectator' : 'seated',
+    ready: attachment.ready === true,
+    connected: true,
+  };
 }
 
 function sendError(
@@ -103,7 +122,11 @@ export class Room implements DurableObject {
     const server = pair[1];
 
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ roomName } satisfies SocketAttachment);
+    server.serializeAttachment({
+      roomName,
+      role: 'seated',
+      ready: false,
+    } satisfies SocketAttachment);
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -151,12 +174,12 @@ export class Room implements DurableObject {
     _reason: string,
     _wasClean: boolean,
   ): Promise<void> {
-    await this.releaseSocket(ws);
+    await this.handleSocketGone(ws);
   }
 
   async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
     ws.close(1011, 'WebSocket error');
-    await this.releaseSocket(ws);
+    await this.handleSocketGone(ws);
   }
 
   private async handleHello(
@@ -174,7 +197,18 @@ export class Room implements DurableObject {
       return;
     }
 
-    const connections = this.joinedConnectionCount(ws);
+    const nickname = normalizeNickname(message.nickname);
+    if (nickname === null) {
+      sendError(
+        ws,
+        'invalid-nickname',
+        'Choose a nickname of 1-20 characters.',
+      );
+      return;
+    }
+
+    const members = this.currentMembers(ws);
+    const connections = members.length;
 
     if (message.intent === 'create') {
       const decision = decideCreate(
@@ -195,17 +229,23 @@ export class Room implements DurableObject {
       }
 
       this.state = decision.state;
-      const playerId = this.attachPlayer(ws, attachment, message);
+      const playerId = this.attachPlayer(ws, attachment, nickname);
 
       // Store the room before answering so a fast follow-up create sees it.
       await this.ctx.storage.put(ROOM_STATE_KEY, decision.state);
-      this.sendWelcome(ws, playerId, decision.state.roomName);
+      this.sendWelcome(ws, playerId, 'seated', decision.state.roomName);
+      this.broadcastLobby();
       return;
     }
 
-    const decision = decideJoin(this.state, connections);
+    const decision = decideJoin(this.state, connections, members);
 
     if (!decision.ok) {
+      if (decision.code === 'room-full') {
+        sendError(ws, 'room-full', 'This room is full.', CLOSE_ROOM_FULL);
+        return;
+      }
+
       sendError(
         ws,
         'room-not-found',
@@ -215,74 +255,96 @@ export class Room implements DurableObject {
       return;
     }
 
-    const playerId = this.attachPlayer(ws, attachment, message);
-    this.sendWelcome(ws, playerId, decision.state.roomName);
+    const playerId = this.attachPlayer(ws, attachment, nickname);
+    this.sendWelcome(ws, playerId, 'seated', decision.state.roomName);
+    this.broadcastLobby();
   }
 
   private attachPlayer(
     ws: WebSocket,
     attachment: SocketAttachment,
-    message: HelloMessage,
+    nickname: string,
   ): string {
     const playerId = crypto.randomUUID();
-    const nickname =
-      typeof message.nickname === 'string' ? message.nickname : '';
 
     ws.serializeAttachment({
       ...attachment,
       playerId,
       nickname,
+      role: 'seated',
+      ready: false,
       joinedAt: Date.now(),
     } satisfies SocketAttachment);
 
     return playerId;
   }
 
-  private joinedConnectionCount(except: WebSocket): number {
-    return this.ctx.getWebSockets().reduce((count, socket) => {
-      if (socket === except || !isJoined(socketAttachment(socket))) {
-        return count;
-      }
+  private currentMembers(except?: WebSocket): RoomMember[] {
+    const attachments = this.ctx
+      .getWebSockets()
+      .filter((socket) => socket !== except)
+      .map(socketAttachment)
+      .filter(isJoined);
 
-      return count + 1;
-    }, 0);
+    attachments.sort(
+      (a, b) =>
+        (a.joinedAt ?? 0) - (b.joinedAt ?? 0) ||
+        a.playerId.localeCompare(b.playerId),
+    );
+
+    return attachments.map(memberFromAttachment);
   }
 
   private sendWelcome(
     ws: WebSocket,
     playerId: string,
+    role: PlayerRole,
     roomName: string,
   ): void {
-    const members = this.ctx
-      .getWebSockets()
-      .map(socketAttachment)
-      .filter(isJoined)
-      .map(
-        (attachment): LobbyMember => ({
-          playerId: attachment.playerId,
-          nickname: attachment.nickname ?? '',
-          role: 'seated',
-          ready: false,
-          connected: true,
-        }),
-      );
-
     const welcome: WelcomeMessage = {
       type: 'welcome',
       playerId,
-      role: 'seated',
+      role,
       resumeToken: crypto.randomUUID(),
-      snapshot: {
+      snapshot: buildRoomSnapshot(
         roomName,
-        phase: 'lobby',
-        serverTime: Date.now(),
-        roundIndex: 0,
-        members,
-        leaderboard: [],
-      },
+        this.currentMembers(),
+        Date.now(),
+      ),
     };
 
     ws.send(JSON.stringify(welcome));
+  }
+
+  private broadcastLobby(except?: WebSocket): void {
+    if (this.state === null) {
+      return;
+    }
+
+    const message = JSON.stringify(
+      buildLobbyMessage(this.state.roomName, this.currentMembers(except)),
+    );
+
+    for (const socket of this.ctx.getWebSockets()) {
+      if (socket === except || !isJoined(socketAttachment(socket))) {
+        continue;
+      }
+
+      try {
+        socket.send(message);
+      } catch {
+        // A socket that is closing must not block the rest of the lobby.
+      }
+    }
+  }
+
+  private async handleSocketGone(ws: WebSocket): Promise<void> {
+    if (!isJoined(socketAttachment(ws))) {
+      return;
+    }
+
+    await this.releaseSocket(ws);
+    this.broadcastLobby(ws);
   }
 
   private async releaseSocket(ws: WebSocket): Promise<void> {
@@ -290,7 +352,8 @@ export class Room implements DurableObject {
       return;
     }
 
-    if (this.joinedConnectionCount(ws) > 0 || this.state === null) {
+    const others = this.currentMembers(ws).length;
+    if (others > 0 || this.state === null) {
       return;
     }
 

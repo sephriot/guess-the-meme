@@ -151,6 +151,7 @@ export interface RunEndMessage {
 export type ErrorCode =
   | 'bad-message'
   | 'invalid-name'
+  | 'invalid-nickname'
   | 'room-exists'
   | 'room-not-found'
   | 'room-full'

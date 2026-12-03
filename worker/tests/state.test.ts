@@ -1,13 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeRoomName } from '../src/room/name';
 import {
+  buildLobbyMessage,
+  buildRoomSnapshot,
   decideCreate,
   decideJoin,
+  isRoomFull,
+  MAX_SEATED_PLAYERS,
+  normalizeNickname,
   roomIsActive,
+  seatedCount,
+  type RoomMember,
   type RoomState,
 } from '../src/room/state';
 
 const NOW = 1_700_000_000_000;
+
+function member(index: number, nickname = `Player ${index}`): RoomMember {
+  return {
+    playerId: `player-${index}`,
+    nickname,
+    role: 'seated',
+    ready: false,
+    connected: true,
+  };
+}
 
 function createFreeRoom(roomName: string): RoomState {
   const decision = decideCreate(null, 0, roomName, NOW);
@@ -80,6 +97,87 @@ describe('room create and join decisions', () => {
     expect(decision).toEqual({
       ok: true,
       state: { roomName: 'friday-night', createdAt: NOW + 10 },
+    });
+  });
+});
+
+describe('normalizeNickname', () => {
+  it('trims a nickname without changing its text', () => {
+    expect(normalizeNickname('  Ada  ')).toBe('Ada');
+    expect(normalizeNickname('  Player One  ')).toBe('Player One');
+  });
+
+  it('accepts 1 to 20 characters and rejects everything else', () => {
+    expect(normalizeNickname('A')).toBe('A');
+    expect(normalizeNickname('a'.repeat(20))).toBe('a'.repeat(20));
+    expect(normalizeNickname('a'.repeat(21))).toBeNull();
+    expect(normalizeNickname('   ')).toBeNull();
+    expect(normalizeNickname('')).toBeNull();
+    expect(normalizeNickname(42)).toBeNull();
+    expect(normalizeNickname(undefined)).toBeNull();
+  });
+
+  it('does not filter nicknames', () => {
+    expect(normalizeNickname('<b>Ada</b>')).toBe('<b>Ada</b>');
+  });
+});
+
+describe('lobby membership', () => {
+  it('shows two joined players in the lobby snapshot', () => {
+    const state = createFreeRoom('friday-night');
+    const members: RoomMember[] = [];
+
+    expect(decideJoin(state, 1, members)).toEqual({ ok: true, state });
+    members.push(member(1, 'Ada'));
+
+    expect(decideJoin(state, 2, members)).toEqual({ ok: true, state });
+    members.push(member(2, 'Bea'));
+
+    const lobby = buildLobbyMessage('friday-night', members);
+
+    expect(lobby.roomName).toBe('friday-night');
+    expect(lobby.seatedPlayerIds).toEqual(['player-1', 'player-2']);
+    expect(lobby.spectatorPlayerIds).toEqual([]);
+    expect(lobby.members).toEqual([
+      {
+        playerId: 'player-1',
+        nickname: 'Ada',
+        role: 'seated',
+        ready: false,
+        connected: true,
+      },
+      {
+        playerId: 'player-2',
+        nickname: 'Bea',
+        role: 'seated',
+        ready: false,
+        connected: true,
+      },
+    ]);
+
+    const snapshot = buildRoomSnapshot('friday-night', members, NOW);
+    expect(snapshot.phase).toBe('lobby');
+    expect(snapshot.serverTime).toBe(NOW);
+    expect(snapshot.members.map((entry) => entry.nickname)).toEqual([
+      'Ada',
+      'Bea',
+    ]);
+  });
+
+  it('seats eight players and rejects the ninth join', () => {
+    const state = createFreeRoom('friday-night');
+    const members: RoomMember[] = [];
+
+    for (let index = 1; index <= MAX_SEATED_PLAYERS; index += 1) {
+      expect(decideJoin(state, index, members)).toEqual({ ok: true, state });
+      members.push(member(index));
+    }
+
+    expect(seatedCount(members)).toBe(MAX_SEATED_PLAYERS);
+    expect(isRoomFull(members)).toBe(true);
+    expect(decideJoin(state, MAX_SEATED_PLAYERS + 1, members)).toEqual({
+      ok: false,
+      code: 'room-full',
     });
   });
 });
