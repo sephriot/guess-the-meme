@@ -8,6 +8,8 @@ export interface GameSnapshot {
   totalRounds: number;
   totalScore: number;
   correctCount: number;
+  highScore: number;
+  isNewHighScore: boolean;
 }
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -61,15 +63,28 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
   const isReveal = snapshot.state === 'reveal';
   const isLastRound = roundNumber >= totalRounds;
 
+  const elapsedMs = Math.min(Math.max(round.elapsedMs, 0), ROUND_MS);
+  const remainingMs = Math.max(0, ROUND_MS - elapsedMs);
+  const remainingPercent = (remainingMs / ROUND_MS) * 100;
+  const remainingSeconds = (remainingMs / 1000).toFixed(1);
+
   const options = round.options
     .map((option, index) => {
       const selected = round.selectedOptionId === option.id;
+      const isCorrectOption = option.id === round.meme.id;
       const pressed = selected ? ' aria-pressed="true"' : '';
+
+      let modifier = '';
+      if (isReveal && isCorrectOption) {
+        modifier = ' answer--correct';
+      } else if (isReveal && selected) {
+        modifier = ' answer--wrong';
+      }
 
       return `
         <button
           type="button"
-          class="answer"
+          class="answer${modifier}"
           data-action="answer"
           data-option-id="${escapeHtml(option.id)}"
           ${isReveal ? 'disabled' : ''}${pressed}
@@ -81,12 +96,55 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
     })
     .join('');
 
+  let footer: string;
+
+  if (!isReveal) {
+    footer = '<p class="round-footer__hint">Pick one answer. Press 1–4.</p>';
+  } else {
+    let headline: string;
+
+    if (round.correct) {
+      headline = `Correct! +${formatScore(round.score)} points`;
+    } else if (round.timedOut) {
+      headline = "Time's up! +0 points";
+    } else {
+      headline = 'Not quite. +0 points';
+    }
+
+    footer = `
+      <div class="round-footer__reveal">
+        <p class="result ${round.correct ? 'result--correct' : 'result--wrong'}">${headline}</p>
+        <p class="result__answer">The answer was <strong>${escapeHtml(round.meme.name)}</strong>.</p>
+        <button type="button" class="button button--primary" data-action="next">${
+          isLastRound ? 'See results' : 'Next'
+        }</button>
+      </div>
+    `;
+  }
+
   return `
     <main class="screen screen--round">
       <header class="round-header">
         <span class="eyebrow">Guess the Meme</span>
         <span class="round-header__count">Round ${roundNumber} of ${totalRounds}</span>
       </header>
+      <section class="timer-block" aria-label="Round timer">
+        <div
+          class="timer"
+          role="progressbar"
+          aria-label="Time remaining"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="${Math.round(remainingPercent)}"
+          data-timer
+        >
+          <div class="timer__fill" data-timer-fill style="width: ${remainingPercent.toFixed(2)}%"></div>
+        </div>
+        <div class="timer__meta">
+          <span>Time left</span>
+          <span class="timer__value" data-timer-text>${remainingSeconds}s</span>
+        </div>
+      </section>
       <section class="meme-stage" aria-label="Meme video placeholder">
         <div class="meme-stage__inner">
           <span class="meme-stage__tag">Meme preview</span>
@@ -98,13 +156,7 @@ export function renderRoundScreen(snapshot: GameSnapshot): string {
         ${options}
       </section>
       <footer class="round-footer">
-        ${
-          isReveal
-            ? `<button type="button" class="button button--primary" data-action="next">${
-                isLastRound ? 'See results' : 'Next round'
-              }</button>`
-            : '<p class="round-footer__hint">Pick one answer.</p>'
-        }
+        ${footer}
       </footer>
     </main>
   `;
@@ -120,6 +172,17 @@ export function renderEndScreen(snapshot: GameSnapshot): string {
         <h1 class="title title--compact">Your score</h1>
         <p class="final-score">${formatScore(snapshot.totalScore)}</p>
         <p class="lead">${snapshot.correctCount} of ${totalRounds} correct</p>
+        ${
+          snapshot.isNewHighScore
+            ? '<p class="record-badge">New high score!</p>'
+            : ''
+        }
+        <div class="score-grid">
+          <div class="score-card">
+            <span class="score-card__label">High score</span>
+            <span class="score-card__value">${formatScore(snapshot.highScore)}</span>
+          </div>
+        </div>
         <button type="button" class="button button--primary" data-action="play-again">Play again</button>
       </section>
     </main>

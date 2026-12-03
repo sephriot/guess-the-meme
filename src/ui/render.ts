@@ -1,3 +1,4 @@
+import { ROUND_MS } from '../config';
 import type { GameEngine } from '../game/engine';
 import type { Meme } from '../types';
 import { renderScreen, type GameSnapshot } from './screens';
@@ -9,14 +10,64 @@ export interface MountGameOptions {
   engine: GameEngine;
   memes: readonly Meme[];
   now?: () => number;
+  storage?: Storage | null;
 }
 
 export interface GameHandle {
   subscribe(listener: GameListener): () => void;
+  tick(nowMs: number): void;
   destroy(): void;
 }
 
-function snapshotOf(engine: GameEngine): GameSnapshot {
+type EngineSnapshot = Omit<GameSnapshot, 'highScore' | 'isNewHighScore'>;
+
+const HIGH_SCORE_KEY = 'gtm:highscore:v1';
+
+function resolveStorage(storage?: Storage | null): Storage | null {
+  if (storage !== undefined) {
+    return storage;
+  }
+
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readHighScore(storage: Storage | null): number {
+  if (storage === null) {
+    return 0;
+  }
+
+  try {
+    const raw = storage.getItem(HIGH_SCORE_KEY);
+
+    if (raw === null) {
+      return 0;
+    }
+
+    const parsed = Number.parseInt(raw, 10);
+
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeHighScore(storage: Storage | null, score: number): void {
+  if (storage === null) {
+    return;
+  }
+
+  try {
+    storage.setItem(HIGH_SCORE_KEY, String(score));
+  } catch {
+    return;
+  }
+}
+
+function snapshotOf(engine: GameEngine): EngineSnapshot {
   return {
     state: engine.state,
     round: engine.currentRound,
@@ -30,14 +81,27 @@ function snapshotOf(engine: GameEngine): GameSnapshot {
 class GameStore {
   private readonly listeners = new Set<GameListener>();
 
+  private highScore: number;
+
+  private isNewHighScore = false;
+
+  private finishHandled = false;
+
   constructor(
     private readonly engine: GameEngine,
     private readonly memes: readonly Meme[],
     private readonly now: () => number,
-  ) {}
+    private readonly storage: Storage | null,
+  ) {
+    this.highScore = readHighScore(storage);
+  }
 
   get snapshot(): GameSnapshot {
-    return snapshotOf(this.engine);
+    return {
+      ...snapshotOf(this.engine),
+      highScore: this.highScore,
+      isNewHighScore: this.isNewHighScore,
+    };
   }
 
   subscribe(listener: GameListener): () => void {
@@ -50,6 +114,8 @@ class GameStore {
   }
 
   play(): void {
+    this.isNewHighScore = false;
+    this.finishHandled = false;
     this.engine.startGame(this.memes, this.now());
     this.emit();
   }
@@ -64,7 +130,31 @@ class GameStore {
     this.emit();
   }
 
+  tick(nowMs: number): void {
+    if (this.engine.state !== 'playing') {
+      return;
+    }
+
+    this.engine.tick(nowMs);
+    this.emit();
+  }
+
   private emit(): void {
+    if (this.engine.state === 'finished' && !this.finishHandled) {
+      this.finishHandled = true;
+      const score = this.engine.totalScore;
+
+      if (score > this.highScore) {
+        this.highScore = score;
+        this.isNewHighScore = score > 0;
+        writeHighScore(this.storage, this.highScore);
+      }
+    }
+
+    if (this.engine.state !== 'finished') {
+      this.finishHandled = false;
+    }
+
     const snapshot = this.snapshot;
 
     for (const listener of this.listeners) {
@@ -78,8 +168,28 @@ export function mountGame({
   engine,
   memes,
   now = () => performance.now(),
+  storage,
 }: MountGameOptions): GameHandle {
-  const store = new GameStore(engine, memes, now);
+  const store = new GameStore(engine, memes, now, resolveStorage(storage));
+
+  const updateTimer = (snapshot: GameSnapshot): void => {
+    const timer = root.querySelector<HTMLElement>('[data-timer]');
+    const fill = root.querySelector<HTMLElement>('[data-timer-fill]');
+    const text = root.querySelector<HTMLElement>('[data-timer-text]');
+    const round = snapshot.round;
+
+    if (timer === null || fill === null || text === null || round === null) {
+      return;
+    }
+
+    const elapsed = Math.min(Math.max(round.elapsedMs, 0), ROUND_MS);
+    const remaining = Math.max(0, ROUND_MS - elapsed);
+    const percent = (remaining / ROUND_MS) * 100;
+
+    fill.style.width = `${percent}%`;
+    timer.setAttribute('aria-valuenow', String(Math.round(percent)));
+    text.textContent = `${(remaining / 1000).toFixed(1)}s`;
+  };
 
   const handleClick = (event: MouseEvent): void => {
     const target = event.target;
@@ -115,17 +225,58 @@ export function mountGame({
     }
   };
 
+  const handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+
+    const optionIndex = Number.parseInt(event.key, 10) - 1;
+
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex > 3) {
+      return;
+    }
+
+    const snapshot = store.snapshot;
+
+    if (snapshot.state !== 'playing' || snapshot.round === null) {
+      return;
+    }
+
+    const option = snapshot.round.options[optionIndex];
+
+    if (option === undefined) {
+      return;
+    }
+
+    event.preventDefault();
+    store.answer(option.id);
+  };
+
+  let renderedKey: string | null = null;
+
   const unsubscribe = store.subscribe((snapshot) => {
+    const key = `${snapshot.state}:${snapshot.roundNumber}:${snapshot.totalRounds}`;
+
+    if (key === renderedKey) {
+      updateTimer(snapshot);
+      return;
+    }
+
+    renderedKey = key;
     root.innerHTML = renderScreen(snapshot);
+    updateTimer(snapshot);
   });
 
   root.addEventListener('click', handleClick);
+  window.addEventListener('keydown', handleKeyDown);
 
   return {
     subscribe: (listener) => store.subscribe(listener),
+    tick: (nowMs) => store.tick(nowMs),
     destroy: () => {
       unsubscribe();
       root.removeEventListener('click', handleClick);
+      window.removeEventListener('keydown', handleKeyDown);
       root.innerHTML = '';
     },
   };

@@ -13,8 +13,18 @@ document.title = 'Guess the Meme';
 
 const engine = createGameEngine();
 
-mountGame({
+const game = mountGame({
   root: app,
   engine,
   memes,
+});
+
+let frameId = requestAnimationFrame(function loop(nowMs: number): void {
+  game.tick(nowMs);
+  frameId = requestAnimationFrame(loop);
+});
+
+window.addEventListener('beforeunload', () => {
+  cancelAnimationFrame(frameId);
+  game.destroy();
 });
