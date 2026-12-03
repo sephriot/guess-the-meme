@@ -11,7 +11,7 @@ You are working on **Guess the Meme**. Follow [`ROADMAP.md`](./ROADMAP.md) for p
 
 ## Product constraints (do not change without a new issue)
 
-- Single-player only in the current version. No backend, no multiplayer, no extra UI framework.
+- Single-player stays on the static site, unchanged, and must never depend on the room server. Multiplayer screens live in the same static site; the only backend is the room server in `worker/`, on free plans only (see [docs/MULTIPLAYER.md](./docs/MULTIPLAYER.md)). No extra UI framework.
 - A run is 12 rounds of 10 seconds. Scoring, blur, and other constants live in `src/config.ts`.
 - `src/game/*` must stay free of the DOM (inject a clock; do not call `Date.now()` inside the engine).
 - English UI only. Safe-for-work memes only (`sfw: true` required in the loader).

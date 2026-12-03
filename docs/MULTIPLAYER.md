@@ -1,10 +1,10 @@
 # Multiplayer plan
 
-This is a product and technical plan only. The current single-player game stays as it is until we choose to implement this.
+This is the product and technical plan for playing together. The single-player game stays on the static site forever and must keep working exactly as it does now.
 
 **Hard constraint: $0, forever.** Everything must run on free plans only. There is no paid upgrade path, not even a few dollars a month. If a limit is reached, multiplayer slows or pauses until the free quota resets; it must never open a bill. Solo play always remains available.
 
-The goal is a shared session: players gather in a room, everyone sees the same clip sharpening in sync, each person answers once under the same time limit, and a live table shows who is ahead after every question. Faster correct answers still score more, and every correct answer scores. Rounds stay in lockstep, so nobody can pull ahead to a later question.
+The goal is a shared session: players gather in a named room, everyone sees the same clip sharpening in sync, each person answers once under the same time limit, and a live table shows who is ahead after every question. Faster correct answers still score more, and every correct answer scores. Rounds stay in lockstep, so nobody can pull ahead to a later question.
 
 ## Decided rules
 
@@ -12,21 +12,25 @@ These product rules are settled and should be treated as requirements:
 
 - **Scoring.** Every player who answers correctly earns points with the same speed-based formula as solo play. A miss or a timeout scores nothing. The fastest correct answer in a round can still be highlighted, but it is not the only score.
 - **Live leaderboard.** After every question the room sees a table of cumulative totals, so everyone knows who is on top. The same ranking appears as the final results at the end of the run.
-- **Rooms.** A room is created first. The server issues a short, collision-resistant room id (the join code and the link). The creator may also set a **room name**; that name is only a label and is not unique. Join is always by id or link.
-- **Nicknames.** Each player chooses a display name when they join. These are not accounts and need not be unique.
+- **Solo stays as is.** Single-player remains on the static site, unchanged, and never depends on the room server. The multiplayer screens are part of the same static site; only the room server runs elsewhere.
+- **Rooms are named.** The creator picks a room name, and that name **is the join key**. There is no public room list: the creator shares the name with friends, who type it to join (a link that pre-fills the name is fine). Names are normalized before use: trimmed, lower-cased, inner whitespace collapsed to a single hyphen. After normalization a name must be 3–24 characters of `a–z`, `0–9`, and `-`. Creating a room whose normalized name is already active fails with a clear “room already exists” error; joining a name that is not active fails with “room not found”.
+- **No content filtering.** Nicknames and room names are not filtered. Room names are never listed anywhere, so they are only seen by people who already know them.
+- **Nicknames.** Each player chooses a display name when they join (1–20 characters after trimming). These are not accounts and need not be unique.
+- **Rooms are temporary.** When every connection to a room has closed, the room is deleted: its stored state and any pending alarms are cleared, and the name becomes free again. An alarm also deletes abandoned rooms (no activity for a while), so nothing accumulates.
 - **Capacity.** A room holds at most **eight seated players**. The run needs at least **two** seated players.
 - **Ready and start.** Every seated player must confirm ready. The run starts for everyone at the moment the last seated player becomes ready. There is no separate “start” action. If someone unreadies before that moment, the room keeps waiting. A lone player can be ready and wait for a second person.
 - **Lockstep rounds.** Everyone plays the same question at the same time. The next round starts for everyone only after every seated player has answered or the round timer has run out. Nobody may move on early.
 - **Identical memes.** The server picks one meme list and one option order for the run. Every client uses that plan, so the clips and the four names are the same for everyone.
+- **Rematch.** A rematch draws a fresh random set, exactly like a new run. Memes from the previous run are not excluded.
 - **Late join.** After the run has started, new arrivals may only spectate: they see the same clips and the leaderboard, but they cannot answer, ready-up, or affect lockstep. Join in the lobby (before the run) still takes a seat if one is free.
 
 ## Recommendation
 
 **Primary: a Cloudflare Worker with one SQLite-backed Durable Object per room, connected by WebSockets, on the Workers Free plan only.**
 
-Official Workers documentation (late 2026) states that Durable Objects are available on the Workers Free plan when they use the SQLite storage backend, and that you can start building without a credit card. The front end can stay a static site. A small API Worker routes each room id to a Durable Object that is the referee: lobby state, the shared meme list, official clocks, answers, and scores. Clients send actions and render snapshots. This fits the existing game engine, which already accepts an injected clock and does not touch the DOM.
+Official Workers documentation (late 2026) states that Durable Objects are available on the Workers Free plan when they use the SQLite storage backend, and that you can start building without a credit card. The front end can stay a static site. A small Worker routes each normalized room name to its own Durable Object (one object per name) that is the referee: lobby state, the shared meme list, official clocks, answers, and scores. Clients send actions and render snapshots. This fits the existing game engine, which already accepts an injected clock and does not touch the DOM.
 
-The Worker is reached at a hostname on the account’s existing `workers.dev` subdomain. A custom domain is optional and only if it stays free.
+The Worker is reached at a hostname on the account’s existing `workers.dev` subdomain (`*.sephriot.workers.dev`). A custom domain is optional and only if it stays free. The static site and the Worker deploy through separate workflows; a Worker failure must never block or break the static site deploy.
 
 On the Free plan, going over any one of the daily Durable Object limits causes further operations of that type to **fail with an error** until 00:00 UTC. Usage is not billed, and we will not switch the account to a paid Workers plan.
 
@@ -56,19 +60,19 @@ These figures are planning estimates, not a guarantee. Recheck official limits a
 - Send as few messages as possible: no chatty heartbeats; use hibernation auto-responses for keep-alives; one official timer (Durable Object alarm) per round, not a tick every frame.
 - Track daily request and duration use in the Worker. When a limit is close or a Durable Object call fails with a quota error, **refuse new rooms and new joins**. Show a clear English message such as “Multiplayer is busy right now. Try again later, or play solo.” Existing rooms should be allowed to finish if the platform still accepts their messages.
 - Solo play never depends on the Worker. If multiplayer is down for the rest of the UTC day, the single-player game is unchanged.
-- Expire empty rooms quickly so they stop consuming storage writes and later duration.
+- Delete a room as soon as its last connection closes (clear storage and alarms), and run an alarm-based cleanup for abandoned rooms, so storage never grows over time.
 
 ## Player flow
 
-1. **Create or join.** From the start screen, create a room (the game issues a short id and a link; the creator may type an optional room name) or enter a room id. Each player picks a nickname. If the free quota is exhausted, this step offers solo play instead of failing silently. A ninth seated join is rejected while the lobby is open.
-2. **Lobby.** Everyone sees the room name (if any), the room id, who is in the room, and each player’s ready state. There is no start button. When at least two seated players are present and every seated player is ready, the run starts immediately for all of them.
+1. **Create or join.** From the start screen (which still offers solo play first), a player either creates a room by choosing a room name, or joins by typing a name a friend shared. Each player picks a nickname. A taken name shows “room already exists”; an unknown name shows “room not found”. If the free quota is exhausted, this step offers solo play instead of failing silently. A ninth seated join is rejected while the lobby is open.
+2. **Lobby.** Everyone sees the room name, who is in the room, and each player’s ready state. There is no start button. When at least two seated players are present and every seated player is ready, the run starts immediately for all of them.
 3. **Load wait.** Before each round, clients prefetch the official clip for that round. The room waits until every connected seated player reports ready, or a short timeout expires (that player sees the usual clip-unavailable path and can still score zero and continue). Spectators wait with the room but are not required to report.
 4. **Round.** The server starts the official clock. Every client, including spectators, shows the same four answers and the same clip, with blur driven by server time so the picture sharpens in sync. Each seated player may answer once. After every seated player has answered, or the timer runs out, the round ends for everyone together. The clip is sharp; the overlay shows the answer, points earned, who was first, and the **updated cumulative leaderboard**. After the usual short pause, the next round begins for everyone.
-5. **Results and rematch.** The end screen shows the final leaderboard (ties broken as below). The room returns to a lobby-like rematch state: seated players ready up again, and a new run with a new meme set starts when the last of at least two ready seated players confirms, unless the daily free quota is already exhausted. Anyone can leave for the solo game. Spectators stay spectators for a rematch unless a later decision opens seats.
+5. **Results and rematch.** The end screen shows the final leaderboard (ties broken as below). The room returns to a lobby-like rematch state: seated players ready up again, and a new run with a freshly drawn random meme set starts when the last of at least two ready seated players confirms, unless the daily free quota is already exhausted. Anyone can leave for the solo game. Spectators stay spectators for a rematch unless a later decision opens seats.
 
 ## Architecture
 
-- **Authority.** The Durable Object is the only source of truth for membership, roles (seated or spectator), the room name, the meme list, option order, clocks, answers, and scores. Clients do not decide when a round starts or what a guess is worth.
+- **Authority.** The Durable Object is the only source of truth for membership, roles (seated or spectator), the meme list, option order, clocks, answers, and scores. Clients do not decide when a round starts or what a guess is worth.
 - **Shared seed.** When the run starts, the server picks a seed and twelve unique memes, and precomputes options with the existing distractor logic. It sends that plan to every client so they can prefetch clips. The same seed plus the existing generator must be reproducible in tests. Clients must not pick their own memes or reshuffle options.
 - **Time.** The server records `roundStartedAt` in its clock. Clients request a time offset on join and on reconnect (client now versus server now). Blur and the countdown use `serverNow - roundStartedAt`, not a local `Date.now()` inside the engine. The engine already accepts an injected `nowMs`.
 - **Answers.** The client sends only the chosen option id. The server stamps the receive time, ignores a second guess, ignores answers from spectators, and scores with the current formula. Do not trust a client-reported elapsed time. A disconnected seated player does not block the round past the official timer.
@@ -77,32 +81,32 @@ These figures are planning estimates, not a guarantee. Recheck official limits a
 
 ## Hosting and requirements
 
-- Keep the current static front-end host for the game UI (it is already free).
-- Add a Worker project (API + SQLite-backed Durable Object) on the Workers Free plan. The account already has a `workers.dev` subdomain; deploy there. Local development uses the local Worker.
+- Keep the current static site for the whole game UI, solo and multiplayer screens alike (it is already free). Its deploy workflow stays as it is.
+- Add a Worker project (HTTP + WebSocket entry, SQLite-backed Durable Object) on the Workers Free plan, deployed by its own workflow to the existing `workers.dev` subdomain. Local development uses the local Worker.
+- Keep room rules in plain, DOM-free TypeScript modules that can be tested without the Workers runtime; the Durable Object class is a thin wrapper around them.
 - Secrets for deploy belong in the host’s CI, not in the repository. None are required for play if clips keep using direct media URLs. Do not put a Giphy key in the Worker unless a fallback is still needed.
-- Accounts: no player login in the first multiplayer version. The room id is the capability; nicknames and the room name are labels only.
+- Accounts: no player login. Knowing the room name is the only thing needed to join; nicknames are labels only.
 - Cost: **$0**. There is no monthly budget and no fallback paid plan.
 
 ## Protocol sketch
 
-Transport is a single WebSocket per player to `/room/:id`. Creating a room can be a small HTTP POST that returns the id (and echoes the optional room name) before the client opens the socket. Payloads are small JSON messages.
+Transport is a single WebSocket per player to `/room/:name` (normalized name). The creator opens it with a `create` intent; everyone else joins. Create and join happen on the socket itself, so a room never exists without a connected player. Payloads are small JSON messages.
 
 | Direction | Type | Role |
 |---|---|---|
-| Client → server | `hello` | Nickname, optional resume token, optional spectator preference |
-| Client → server | `set-room-name` | Creator (or current room host) updates the display name |
+| Client → server | `hello` | Nickname, `create` or `join` intent, optional resume token |
 | Client → server | `ready` / `unready` | Lobby or rematch; seated players only; ignored after a run has started |
 | Client → server | `clip-ready` / `clip-failed` | Per-round media state, seated players |
 | Client → server | `answer` | `{ optionId }` only; seated players; once per round |
 | Client → server | `leave` | Explicit exit |
 | Server → client | `welcome` | Player id, role (seated or spectator), resume token, snapshot, server time |
-| Server → client | `lobby` | Room id, room name, members, ready flags, seated and spectator lists |
+| Server → client | `lobby` | Room name, members, ready flags, seated and spectator lists |
 | Server → client | `run-plan` | Seed, meme ids, options for all rounds (for prefetch). Identical for every client |
 | Server → client | `round-wait` | Who is still loading |
 | Server → client | `round-start` | Round index, `roundStartedAt` |
 | Server → client | `round-reveal` | Correct id, each seated player’s result, first-correct id, **cumulative leaderboard** |
 | Server → client | `run-end` | Final leaderboard, rematch lobby snapshot |
-| Server → client | `error` | Unknown room, full room, already seated, **quota exhausted** (“try later, or play solo”), and similar |
+| Server → client | `error` | Room already exists, room not found, invalid name, room full, **quota exhausted** (“try later, or play solo”), and similar |
 
 There is no client `start-run` message. The server starts the run when the last required ready arrives.
 
@@ -112,37 +116,31 @@ The server may also send a compact `state` snapshot after any change so a reconn
 
 - **Late join.** Allowed as a seated player only while the lobby (or rematch lobby) is open and a seat is free. After the run has started, accept the connection as a **spectator** or, if the spectator cap is reached, reject it. Do not insert a mid-run arrival into scoring.
 - **Disconnect and reconnect.** Give each player a short-lived resume token at `welcome`. On reconnect, restore their seat or spectator role, remaining time, and whether they already answered. If a seated player is gone longer than one round, mark them disconnected and continue; they may rejoin as a spectator for the rest of the run. Lockstep waits only for currently connected seated players, or for the timer — a dropped connection must not stall the room past the time limit.
-- **Room host leaves.** The Durable Object keeps the room. Pass the “can edit the room name” role to the next connected seated member. An empty room expires after a short idle period.
+- **Creator leaves.** The room has no special host role, so it carries on as long as anyone is connected.
+- **Everyone leaves.** When the last connection closes, delete the room’s storage and alarms immediately; the name is free again. A cleanup alarm also deletes rooms with no activity for a long period (for example 30 minutes), covering sockets that never closed cleanly.
 - **Slow or failed clips.** Wait for all seated `clip-ready` signals, with a timeout of a few seconds. A failed load does not block the others. That player can still answer from memory of the name options, or skip for zero, matching solo behaviour.
 - **Free-plan quota.** New rooms and joins are refused with a solo fallback. In-progress rooms try to finish. After 00:00 UTC the quota resets and create/join works again.
-- **Cheating.** The server owns time and scoring. Hide other players’ choices until reveal. Rate-limit joins and answers. Room ids should be unguessable enough for casual play (short, but not three characters). This is not a tournament-grade anti-cheat.
+- **Cheating.** The server owns time and scoring. Hide other players’ choices until reveal. Rate-limit joins and answers. A room name is only as private as the people who know it; that is fine for casual play. This is not a tournament-grade anti-cheat.
 
 ## Changes in the existing code
 
 Do not alter solo behaviour. Multiplayer should wrap the current engine rather than fork it.
 
 - **Engine.** Reuse selection, distractors, and scoring. Drive `tick` with server-aligned `nowMs`. Add a thin “remote run” adapter that applies official reveal, scores, and leaderboard snapshots from the server instead of deciding them locally.
-- **UI.** New screens: create/join (nickname, optional room name, room id), lobby (ready states, no start button), a compact live leaderboard, and a final results table. The round screen stays one-viewport: the overlay can name the fastest player and show the updated table without adding a scrollbar. Create/join must include the “busy, play solo” state. Spectator views hide the answer controls or make them inert.
+- **UI.** New screens: create/join (nickname and room name), lobby (ready states, no start button), a compact live leaderboard, and a final results table. The round screen stays one-viewport: the overlay can name the fastest player and show the updated table without adding a scrollbar. Create/join must include the “busy, play solo” state. Spectator views hide the answer controls or make them inert.
 - **Config and data.** Same twelve-round, ten-second rules and the same meme file. No media in the repo.
 - **Build.** The static app gains a WebSocket client and a room-code UI. A new Worker package lives beside it, not inside the current solo bundle.
 
 ## Phased work
 
-1. **Worker foundations.** Package, local Durable Object, protocol types, tests, and a free-plan deploy to the existing `workers.dev` subdomain.
-2. **Rooms and lobby.** Short ids, optional room name, nicknames, eight-player cap, ready states, auto-start when the last player is ready, reconnect with a token, and the lobby UI.
+1. **Worker foundations.** Package, local Durable Object, protocol types, tests, and a free-plan deploy to the existing `workers.dev` subdomain through its own workflow.
+2. **Rooms and lobby.** Named rooms with “already exists” and “not found” errors, nicknames, eight-player cap, ready states, auto-start when the last player is ready, reconnect with a token, and the lobby UI.
 3. **Shared lockstep run.** Server-built meme plan, load-wait, official `round-start`, blur and timer from server time, answers stamped on receipt, next round only after everyone has answered or time is up.
 4. **Scoring and results.** Everyone who is correct scores, live leaderboard after each question, final table, rematch through the same all-ready rule.
-5. **Hardening and polish.** Spectators, disconnect and clip timeouts, rate limits, room and concurrency caps, quota tracking, the busy/solo fallback, and a one-viewport playtest on a phone.
+5. **Hardening and polish.** Spectators, room deletion and abandoned-room cleanup, disconnect and clip timeouts, rate limits, room and concurrency caps, quota tracking, the busy/solo fallback, and a one-viewport playtest on a phone.
 
 ## Open questions
 
-The scoring, late-join, room-size, ready, lockstep, and room-name questions are settled in “Decided rules” above.
-
-Still open, and not required for the first multiplayer version:
-
-- Should display names or room names be checked for slurs? (No sign-in in this version.)
-- If the same room rematches, should recently played clips be hidden from the next set?
-
-A public or discoverable room list is **out of scope** for the first version: it would use more of the daily free cap, and join-by-id (plus an optional room name on the lobby screen) is enough.
+None for the first multiplayer version. Scoring, late join, room size, ready-up, lockstep, room names, filtering (none), rematch draws (fully random), and room cleanup are settled in “Decided rules” above. A public or discoverable room list is out of scope.
 
 Free-plan limits cited above should be rechecked against the official Cloudflare (and, if used, Supabase) documentation at implementation time; they change.
