@@ -7,7 +7,7 @@ You are implementing **Guess the Meme** from the GitHub issues, following [`ROAD
 1. Take **one** open issue at a time, in order: M0.1 → M0.2 → … → M4.3.
 2. Stay inside the file list in that issue. Do not refactor neighbors “while you are here.”
 3. Do not close an issue until its acceptance criteria are met and `npm test` plus `npm run build` pass (once those scripts exist).
-4. Never delete or overwrite `ROADMAP.md` or this file. Expand `README.md`; do not replace it with a stub.
+4. Never delete or overwrite `ROADMAP.md` or this file. Keep `README.md` extremely short (abstract, how the game works, live link, license, links to docs); put every technical detail (setup, API key, tests, build, deploy) in `docs/DEVELOPMENT.md`.
 
 ## Product constraints (do not change without a new issue)
 
