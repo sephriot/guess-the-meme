@@ -48,10 +48,12 @@ import {
 import {
   buildLobbyMessage,
   buildRoomSnapshot,
+  clearReadyFlags,
   decideCreate,
   decideJoin,
   normalizeNickname,
   roomPhase,
+  runIsInProgress,
   type RoomMember,
   type RoomState,
   type ResumeTicket,
@@ -65,11 +67,26 @@ const CLOSE_ROOM_NOT_FOUND = 4002;
 const CLOSE_ROOM_FULL = 4003;
 const CLOSE_INVALID_NAME = 4400;
 
-/** A fresh seed per run; rematches draw a new one just like a new room. */
-function newRunSeed(): number {
+/**
+ * A fresh seed per run; rematches draw a new one just like a new room. The
+ * previous value is skipped so two consecutive runs never share a seed even
+ * if the random source repeats it.
+ */
+function newRunSeed(previousSeed?: string): number {
   const words = new Uint32Array(1);
-  crypto.getRandomValues(words);
-  return words[0];
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    crypto.getRandomValues(words);
+
+    if (previousSeed === undefined || String(words[0]) !== previousSeed) {
+      return words[0];
+    }
+  }
+
+  const previousValue = Number(previousSeed);
+  return Number.isInteger(previousValue) && previousValue >= 0
+    ? (previousValue + 1) >>> 0
+    : words[0];
 }
 
 interface SocketAttachment {
@@ -506,8 +523,9 @@ export class Room implements DurableObject {
       return;
     }
 
-    // Ready is a lobby action only; after the start it is ignored harmlessly.
-    if (this.state.runStartedAt !== undefined) {
+    // Ready is a lobby action only. A finished run opens a rematch lobby where
+    // the same all-ready rule applies; during a run these messages are ignored.
+    if (runIsInProgress(this.state)) {
       return;
     }
 
@@ -537,7 +555,7 @@ export class Room implements DurableObject {
    * client start message, so every path that can satisfy the rule calls this.
    */
   private async maybeStartRun(): Promise<void> {
-    if (this.state === null || this.state.runStartedAt !== undefined) {
+    if (this.state === null || runIsInProgress(this.state)) {
       return;
     }
 
@@ -547,14 +565,20 @@ export class Room implements DurableObject {
 
     const startedAt = Date.now();
     const members = this.currentMembers();
-    const plan = buildRunPlan(newRunSeed(), memes);
-
-    this.state = {
+    const plan = buildRunPlan(newRunSeed(this.state.runPlan?.seed), memes);
+    const nextState: RoomState = {
       ...this.state,
       runStartedAt: startedAt,
       runPlan: plan,
       scores: createScoreTable(members),
     };
+
+    // A rematch reuses the room but not the finished run: the new plan and
+    // scores replace the old ones, and the room returns to the loading phase.
+    delete nextState.runEndedAt;
+    delete nextState.round;
+
+    this.state = nextState;
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
     this.broadcastRunPlan(plan);
     this.broadcastRunStarted(startedAt);
@@ -759,7 +783,10 @@ export class Room implements DurableObject {
       return;
     }
 
-    this.state = { ...state, runEndedAt: now };
+    // Ready flags are per-run: the results screen becomes a fresh rematch
+    // lobby, so every seated player confirms again for the next run.
+    this.resetSocketReadyFlags();
+    this.state = clearReadyFlags({ ...state, runEndedAt: now });
     await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
 
     const leaderboard = buildLeaderboard(this.state.scores ?? {});
@@ -778,6 +805,26 @@ export class Room implements DurableObject {
 
     this.sendToJoined(JSON.stringify(message));
     await this.clearAlarm();
+  }
+
+  /** Every live socket starts the rematch lobby unready. */
+  private resetSocketReadyFlags(): void {
+    for (const socket of this.ctx.getWebSockets()) {
+      const attachment = socketAttachment(socket);
+
+      if (!isJoined(attachment) || attachment.ready !== true) {
+        continue;
+      }
+
+      try {
+        socket.serializeAttachment({
+          ...attachment,
+          ready: false,
+        } satisfies SocketAttachment);
+      } catch {
+        // A closing socket does not block the rest of the room.
+      }
+    }
   }
 
   private broadcastRoundWait(

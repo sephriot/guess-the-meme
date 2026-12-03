@@ -258,14 +258,17 @@ export function mountMultiplayer({
       const view = remote.view(now());
 
       if (view.phase === 'finished') {
-        if (!finishedRendered) {
-          finishedRendered = true;
-          renderedKey = 'finished';
-          media.unmount();
-          root.innerHTML = renderMultiplayerRunComplete(view, {
-            localPlayerId: state.playerId,
-          });
-        }
+        finishedRendered = true;
+        renderedKey = 'finished';
+        media.unmount();
+
+        // A lobby message after `run-end` updates the rematch ready flags, so
+        // this screen re-renders in place rather than only once.
+        root.innerHTML = renderMultiplayerRunComplete(view, {
+          localPlayerId: state.playerId,
+          members: state.members,
+          localRole: state.role,
+        });
         return;
       }
 

@@ -236,6 +236,10 @@ export function applyServerMessage(
         errorMessage: null,
         formError: null,
       };
+    case 'run-end':
+      // The final table stays on screen, while the lobby snapshot opens the
+      // rematch ready-up with every ready flag reset by the server.
+      return applySnapshot(state, message.lobby, state.startedAt);
     case 'state':
       return applySnapshot(state, message.snapshot, state.startedAt);
     case 'error':
@@ -340,7 +344,7 @@ export function readyToggleMessage(
   state: MultiplayerState,
 ): ClientMessage | null {
   if (
-    state.view !== 'lobby' ||
+    (state.view !== 'lobby' && state.view !== 'run-started') ||
     state.role !== 'seated' ||
     state.playerId === null
   ) {

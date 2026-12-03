@@ -216,6 +216,32 @@ describe('lobby state', () => {
     expect(state.members).toHaveLength(2);
   });
 
+  it('opens the rematch lobby from run-end and waits for a fresh ready', () => {
+    const started = applyServerMessage(lobbyState(), {
+      type: 'run-started',
+      startedAt: 2_000,
+    });
+    const state = applyServerMessage(started, {
+      type: 'run-end',
+      leaderboard: [],
+      lobby: {
+        roomName: 'movie-night',
+        phase: 'results',
+        serverTime: 3_000,
+        roundIndex: 11,
+        members: [
+          { ...alice, ready: false },
+          { ...bob, ready: false },
+        ],
+        leaderboard: [],
+      },
+    });
+
+    expect(state.view).toBe('run-started');
+    expect(state.members.map((member) => member.ready)).toEqual([false, false]);
+    expect(readyToggleMessage(state)).toEqual({ type: 'ready' });
+  });
+
   it('moves to the error view with mapped English copy', () => {
     const state = applyServerMessage(lobbyState(), {
       type: 'error',

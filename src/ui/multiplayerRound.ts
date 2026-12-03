@@ -1,5 +1,9 @@
 import type { OptionTuple } from '../game/distractors';
-import type { LeaderboardEntry } from '../multiplayer/protocol';
+import type {
+  LeaderboardEntry,
+  LobbyMember,
+  PlayerRole,
+} from '../multiplayer/protocol';
 import type { RemoteRunView } from '../multiplayer/run';
 import type { MediaErrorInfo } from './media';
 import { renderRoundScreen, type GameSnapshot } from './screens';
@@ -13,6 +17,8 @@ export interface MultiplayerRoundScreenOptions {
 
 export interface MultiplayerResultsOptions {
   localPlayerId?: string | null;
+  members?: readonly LobbyMember[];
+  localRole?: PlayerRole | null;
 }
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -234,6 +240,73 @@ export function remoteRoundRenderKey(
   ].join(':');
 }
 
+/**
+ * The results screen doubles as the rematch lobby. A single compact status
+ * line lists who still needs to ready up, so the table and controls keep the
+ * whole view inside one viewport.
+ */
+function rematchStatusCopy(
+  members: readonly LobbyMember[],
+  localRole: PlayerRole | null | undefined,
+): string {
+  if (localRole === 'spectator') {
+    return 'You are watching. Seated players can ready up for a rematch.';
+  }
+
+  const seated = members.filter((member) => member.role === 'seated');
+  const ready = seated.filter((member) => member.ready);
+
+  if (seated.length < 2) {
+    return 'Waiting for at least one more player before a rematch can start.';
+  }
+
+  if (ready.length === seated.length) {
+    return 'Everyone is ready. Starting a fresh run…';
+  }
+
+  const waiting = seated
+    .filter((member) => !member.ready)
+    .map((member) => escapeHtml(member.nickname))
+    .join(', ');
+
+  return `${ready.length} of ${seated.length} ready. Waiting for ${waiting}.`;
+}
+
+function renderRematchStatus(options: MultiplayerResultsOptions): string {
+  if (options.members === undefined) {
+    return '';
+  }
+
+  return `
+        <p class="mp-hint mp-rematch-status" role="status">
+          ${rematchStatusCopy(options.members, options.localRole)}
+        </p>`;
+}
+
+function renderRematchReadyButton(options: MultiplayerResultsOptions): string {
+  if (options.members === undefined || options.localPlayerId === null) {
+    return '';
+  }
+
+  const local = options.members.find(
+    (member) => member.playerId === options.localPlayerId,
+  );
+
+  if (options.localRole !== 'seated' || local === undefined) {
+    return '';
+  }
+
+  return `
+          <button
+            type="button"
+            class="button button--primary"
+            data-action="toggle-ready"
+            aria-pressed="${local.ready ? 'true' : 'false'}"
+          >
+            ${local.ready ? 'Ready' : "I'm ready"}
+          </button>`;
+}
+
 /** The final ranking comes straight from the server's `run-end` table. */
 export function renderMultiplayerRunComplete(
   view: RemoteRunView,
@@ -256,7 +329,9 @@ export function renderMultiplayerRunComplete(
         <h1 class="title title--compact">Run complete</h1>
         <p class="mp-lead">${progress}</p>
         ${table}
+        ${renderRematchStatus(options)}
         <div class="mp-actions">
+          ${renderRematchReadyButton(options)}
           <button type="button" class="button button--primary" data-action="play-solo">
             Play solo
           </button>

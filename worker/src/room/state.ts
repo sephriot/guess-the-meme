@@ -197,13 +197,42 @@ export function buildLobbyMessage(
   };
 }
 
+/** True while a run is under way; ready changes are ignored during this time. */
+export function runIsInProgress(state: RoomState | null): boolean {
+  return state?.runStartedAt !== undefined && state.runEndedAt === undefined;
+}
+
+/** A finished run leaves the room in a lobby-like rematch state. */
+export function isRematchLobby(state: RoomState | null): boolean {
+  return state?.runEndedAt !== undefined;
+}
+
+/**
+ * Ready flags belong to one run. A rematch needs a fresh confirmation from
+ * every seated player, so clear the persisted flags when the run ends.
+ */
+export function clearReadyFlags(state: RoomState): RoomState {
+  const tickets = state.resumeTickets;
+
+  if (tickets === undefined || tickets.every((ticket) => !ticket.ready)) {
+    return state;
+  }
+
+  return {
+    ...state,
+    resumeTickets: tickets.map((ticket) =>
+      ticket.ready ? { ...ticket, ready: false } : ticket,
+    ),
+  };
+}
+
 /** The snapshot phase follows the server-owned run and round state. */
 export function roomPhase(state: RoomState | null): RoomPhase {
   if (state === null || state.runStartedAt === undefined) {
     return 'lobby';
   }
 
-  if (state.runEndedAt !== undefined) {
+  if (isRematchLobby(state)) {
     return 'results';
   }
 

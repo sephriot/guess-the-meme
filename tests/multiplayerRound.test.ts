@@ -340,4 +340,139 @@ describe('multiplayer round screen', () => {
     expect(html).toContain('mp-table__row--you');
     expect(html).not.toMatch(/>\s*(Skip|Next)[^<]*</i);
   });
+
+  it('offers ready-up on the results screen for a seated player', () => {
+    const remote = adapter();
+    start(remote);
+    remote.applyRunEnd({
+      type: 'run-end',
+      leaderboard: [
+        {
+          playerId: 'player-a',
+          nickname: 'Ada',
+          score: 1_500,
+          correctCount: 2,
+          joinedAt: 1,
+        },
+        {
+          playerId: 'player-b',
+          nickname: 'Bea',
+          score: 750,
+          correctCount: 1,
+          joinedAt: 2,
+        },
+      ],
+      lobby: {
+        roomName: 'movie-night',
+        phase: 'results',
+        serverTime: 9_000,
+        roundIndex: 11,
+        members: [
+          {
+            playerId: 'player-a',
+            nickname: 'Ada',
+            role: 'seated',
+            ready: false,
+            connected: true,
+          },
+          {
+            playerId: 'player-b',
+            nickname: 'Bea',
+            role: 'seated',
+            ready: true,
+            connected: true,
+          },
+        ],
+        leaderboard: [],
+      },
+    });
+
+    const html = renderMultiplayerRunComplete(remote.view(9_000), {
+      localPlayerId: 'player-a',
+      localRole: 'seated',
+      members: [
+        {
+          playerId: 'player-a',
+          nickname: 'Ada',
+          role: 'seated',
+          ready: false,
+          connected: true,
+        },
+        {
+          playerId: 'player-b',
+          nickname: 'Bea',
+          role: 'seated',
+          ready: true,
+          connected: true,
+        },
+      ],
+    });
+
+    expect(html).toContain('data-action="toggle-ready"');
+    expect(html).toContain("I'm ready");
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain('1 of 2 ready. Waiting for Ada.');
+    expect(html).toContain('data-action="play-solo"');
+    expect(html).not.toMatch(/>\s*Start[^<]*</);
+  });
+
+  it('shows the ready state and keeps spectators out of ready-up', () => {
+    const members = [
+      {
+        playerId: 'player-a',
+        nickname: 'Ada',
+        role: 'seated' as const,
+        ready: true,
+        connected: true,
+      },
+      {
+        playerId: 'player-b',
+        nickname: 'Bea',
+        role: 'seated' as const,
+        ready: true,
+        connected: true,
+      },
+    ];
+    const remote = adapter();
+    start(remote);
+    remote.applyRunEnd({
+      type: 'run-end',
+      leaderboard: [],
+      lobby: {
+        roomName: 'movie-night',
+        phase: 'results',
+        serverTime: 9_000,
+        roundIndex: 11,
+        members,
+        leaderboard: [],
+      },
+    });
+
+    const ready = renderMultiplayerRunComplete(remote.view(9_000), {
+      localPlayerId: 'player-a',
+      localRole: 'seated',
+      members,
+    });
+    expect(ready).toContain('Everyone is ready. Starting a fresh run…');
+    expect(ready).toContain('aria-pressed="true"');
+
+    const spectator = renderMultiplayerRunComplete(remote.view(9_000), {
+      localPlayerId: 'player-c',
+      localRole: 'spectator',
+      members: [
+        ...members,
+        {
+          playerId: 'player-c',
+          nickname: 'Cyd',
+          role: 'spectator',
+          ready: false,
+          connected: true,
+        },
+      ],
+    });
+    expect(spectator).toContain(
+      'You are watching. Seated players can ready up for a rematch.',
+    );
+    expect(spectator).not.toContain('data-action="toggle-ready"');
+  });
 });

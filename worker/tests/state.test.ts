@@ -3,15 +3,20 @@ import { normalizeRoomName } from '../src/room/name';
 import {
   buildLobbyMessage,
   buildRoomSnapshot,
+  clearReadyFlags,
   decideCreate,
   decideJoin,
+  isRematchLobby,
   isRoomFull,
   MAX_SEATED_PLAYERS,
   normalizeNickname,
   roomIsActive,
+  roomPhase,
+  runIsInProgress,
   seatedCount,
   type RoomMember,
   type RoomState,
+  type ResumeTicket,
 } from '../src/room/state';
 
 const NOW = 1_700_000_000_000;
@@ -179,5 +184,71 @@ describe('lobby membership', () => {
       ok: false,
       code: 'room-full',
     });
+  });
+});
+
+describe('rematch lobby', () => {
+  function ticket(index: number, ready: boolean): ResumeTicket {
+    return {
+      token: `token-${index}`,
+      playerId: `player-${index}`,
+      nickname: `Player ${index}`,
+      role: 'seated',
+      ready,
+      joinedAt: NOW + index,
+      expiresAt: NOW + 60_000,
+    };
+  }
+
+  it('tracks an active run and the finished rematch lobby', () => {
+    const state: RoomState = { roomName: 'friday-night', createdAt: NOW };
+
+    expect(runIsInProgress(state)).toBe(false);
+    expect(isRematchLobby(state)).toBe(false);
+    expect(roomPhase(state)).toBe('lobby');
+
+    const running: RoomState = { ...state, runStartedAt: NOW + 1 };
+    expect(runIsInProgress(running)).toBe(true);
+    expect(isRematchLobby(running)).toBe(false);
+    expect(roomPhase(running)).toBe('loading');
+
+    const finished: RoomState = { ...running, runEndedAt: NOW + 2 };
+    expect(runIsInProgress(finished)).toBe(false);
+    expect(isRematchLobby(finished)).toBe(true);
+    expect(roomPhase(finished)).toBe('results');
+  });
+
+  it('clears every persisted ready flag without touching other fields', () => {
+    const state: RoomState = {
+      roomName: 'friday-night',
+      createdAt: NOW,
+      runStartedAt: NOW + 1,
+      runEndedAt: NOW + 2,
+      resumeTickets: [ticket(1, true), ticket(2, true), ticket(3, false)],
+    };
+    const cleared = clearReadyFlags(state);
+
+    expect(cleared).not.toBe(state);
+    expect(cleared.resumeTickets?.map((entry) => entry.ready)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(cleared.resumeTickets?.[0].token).toBe('token-1');
+    expect(cleared.roomName).toBe('friday-night');
+    expect(cleared.runEndedAt).toBe(NOW + 2);
+  });
+
+  it('leaves a state without ready tickets untouched', () => {
+    const state: RoomState = {
+      roomName: 'friday-night',
+      createdAt: NOW,
+      resumeTickets: [ticket(1, false)],
+    };
+
+    expect(clearReadyFlags(state)).toBe(state);
+    expect(clearReadyFlags({ roomName: 'friday-night', createdAt: NOW })).toEqual(
+      { roomName: 'friday-night', createdAt: NOW },
+    );
   });
 });
