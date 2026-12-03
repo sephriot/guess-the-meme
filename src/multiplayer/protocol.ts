@@ -1,0 +1,179 @@
+/**
+ * Shared messages between the static client and the room Worker.
+ * The server is authoritative: clients send actions and render snapshots.
+ */
+
+export type ClientIntent = 'create' | 'join';
+
+export type PlayerRole = 'seated' | 'spectator';
+
+export type RoomPhase = 'lobby' | 'loading' | 'round' | 'reveal' | 'results';
+
+export interface HelloMessage {
+  type: 'hello';
+  nickname: string;
+  intent: ClientIntent;
+  resumeToken?: string;
+}
+
+export interface ReadyMessage {
+  type: 'ready';
+}
+
+export interface UnreadyMessage {
+  type: 'unready';
+}
+
+export interface ClipReadyMessage {
+  type: 'clip-ready';
+  roundIndex: number;
+}
+
+export interface ClipFailedMessage {
+  type: 'clip-failed';
+  roundIndex: number;
+}
+
+export interface AnswerMessage {
+  type: 'answer';
+  optionId: string;
+}
+
+export interface LeaveMessage {
+  type: 'leave';
+}
+
+export type ClientMessage =
+  | HelloMessage
+  | ReadyMessage
+  | UnreadyMessage
+  | ClipReadyMessage
+  | ClipFailedMessage
+  | AnswerMessage
+  | LeaveMessage;
+
+export interface LobbyMember {
+  playerId: string;
+  nickname: string;
+  role: PlayerRole;
+  ready: boolean;
+  connected: boolean;
+}
+
+export interface LeaderboardEntry {
+  playerId: string;
+  nickname: string;
+  score: number;
+  correctCount: number;
+  joinedAt: number;
+}
+
+export interface RoundOption {
+  id: string;
+  name: string;
+}
+
+export interface RunPlanRound {
+  memeId: string;
+  options: RoundOption[];
+}
+
+export interface RunPlan {
+  seed: string;
+  rounds: RunPlanRound[];
+}
+
+export interface RoomSnapshot {
+  roomName: string;
+  phase: RoomPhase;
+  serverTime: number;
+  roundIndex: number;
+  members: LobbyMember[];
+  leaderboard: LeaderboardEntry[];
+}
+
+export interface WelcomeMessage {
+  type: 'welcome';
+  playerId: string;
+  role: PlayerRole;
+  resumeToken: string;
+  snapshot: RoomSnapshot;
+}
+
+export interface LobbyMessage {
+  type: 'lobby';
+  roomName: string;
+  seatedPlayerIds: string[];
+  spectatorPlayerIds: string[];
+  members: LobbyMember[];
+}
+
+export interface RunPlanMessage {
+  type: 'run-plan';
+  plan: RunPlan;
+}
+
+export interface RoundWaitMessage {
+  type: 'round-wait';
+  roundIndex: number;
+  waitingPlayerIds: string[];
+}
+
+export interface RoundStartMessage {
+  type: 'round-start';
+  roundIndex: number;
+  roundStartedAt: number;
+}
+
+export interface PlayerRoundResult {
+  playerId: string;
+  optionId: string | null;
+  correct: boolean;
+  score: number;
+  elapsedMs: number;
+}
+
+export interface RoundRevealMessage {
+  type: 'round-reveal';
+  roundIndex: number;
+  correctOptionId: string;
+  firstCorrectPlayerId: string | null;
+  results: PlayerRoundResult[];
+  leaderboard: LeaderboardEntry[];
+}
+
+export interface RunEndMessage {
+  type: 'run-end';
+  leaderboard: LeaderboardEntry[];
+  lobby: RoomSnapshot;
+}
+
+export type ErrorCode =
+  | 'bad-message'
+  | 'invalid-name'
+  | 'room-exists'
+  | 'room-not-found'
+  | 'room-full'
+  | 'quota-exhausted';
+
+export interface ErrorMessage {
+  type: 'error';
+  code: ErrorCode;
+  message: string;
+}
+
+export interface StateMessage {
+  type: 'state';
+  snapshot: RoomSnapshot;
+}
+
+export type ServerMessage =
+  | WelcomeMessage
+  | LobbyMessage
+  | RunPlanMessage
+  | RoundWaitMessage
+  | RoundStartMessage
+  | RoundRevealMessage
+  | RunEndMessage
+  | ErrorMessage
+  | StateMessage;

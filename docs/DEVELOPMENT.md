@@ -31,6 +31,27 @@ npm run preview
 
 `.env`, `.env.*`, and `*.local` are gitignored, so `.env.local` stays on your machine. The key is read only from `import.meta.env.VITE_GIPHY_API_KEY`; there is no hardcoded fallback. The game plays clips without a key, and a missing key does not produce an error on the happy path or break the build.
 
+## Room server
+
+Multiplayer rooms use a separate Cloudflare Worker in [`worker/`](../worker). It runs on the Workers Free plan with SQLite-backed Durable Objects, one object per normalized room name. Solo play never imports or calls this package.
+
+```bash
+# Install the Worker's own dependencies
+npm --prefix worker install
+
+# Run the Worker locally (GET /health, WebSocket /room/:name)
+npm --prefix worker run dev
+
+# Logic tests and type checks
+npm --prefix worker test
+npm --prefix worker run typecheck
+
+# Check that the Worker bundles for deploy
+cd worker && npx wrangler deploy --dry-run
+```
+
+The static site reads the room server URL from `src/multiplayer/config.ts`: `VITE_MP_SERVER_URL` when set, otherwise `https://guess-the-meme-rooms.sephriot.workers.dev`. The Worker is deployed separately from the static site; a Worker failure never blocks the Pages deploy.
+
 ## Optional Giphy API key (fallback)
 
 Playback does **not** use the Giphy API. For each stored `giphyId` the game builds the public MP4 URL directly:

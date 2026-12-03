@@ -5,6 +5,7 @@ node_modules/
 dist/
 .vite/
 coverage/
+.wrangler/
 
 # Logs
 *.log
@@ -23,3 +24,4 @@ pnpm-debug.log*
 .DS_Store
 .idea/
 .vscode/
+.dev.vars
