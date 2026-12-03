@@ -1,4 +1,7 @@
 import './styles.css';
+import { memes } from './data/loadMemes';
+import { createGameEngine } from './game/engine';
+import { mountGame } from './ui/render';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 
@@ -6,14 +9,12 @@ if (!app) {
   throw new Error('App root element not found');
 }
 
-app.innerHTML = `
-  <main class="shell">
-    <p class="eyebrow">Guess the Meme</p>
-    <h1>Coming soon</h1>
-    <p class="lead">
-      A fast, single-player game. A meme clip starts blurred and sharpens over
-      ten seconds — guess it before time runs out.
-    </p>
-    <p class="note">Twelve rounds, four answers, one high score. Check back soon.</p>
-  </main>
-`;
+document.title = 'Guess the Meme';
+
+const engine = createGameEngine();
+
+mountGame({
+  root: app,
+  engine,
+  memes,
+});
