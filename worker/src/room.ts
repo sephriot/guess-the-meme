@@ -10,6 +10,15 @@ import { decodeClientMessage } from './room/messages';
 import { normalizeRoomName } from './room/name';
 import { canChangeReady, shouldStartRun } from './room/ready';
 import {
+  findResumeTicket,
+  pruneResumeTickets,
+  reservedSeatCount,
+  updateResumeTicket,
+  withResumeTicket,
+  withoutResumeTicket,
+  type ResumeIdentity,
+} from './room/resume';
+import {
   buildLobbyMessage,
   buildRoomSnapshot,
   decideCreate,
@@ -18,6 +27,7 @@ import {
   roomPhase,
   type RoomMember,
   type RoomState,
+  type ResumeTicket,
 } from './room/state';
 
 const ROOM_STATE_KEY = 'room';
@@ -172,6 +182,7 @@ export class Room implements DurableObject {
     }
 
     if (decoded.type === 'leave') {
+      await this.invalidateResumeToken(attachment.playerId);
       ws.close(1000, 'Left the room');
     }
   }
@@ -200,6 +211,24 @@ export class Room implements DurableObject {
       return;
     }
 
+    const now = Date.now();
+
+    if (this.state !== null) {
+      this.state = pruneResumeTickets(this.state, now);
+    }
+
+    const resumeToken =
+      typeof message.resumeToken === 'string' ? message.resumeToken : '';
+
+    if (resumeToken.length > 0 && this.state !== null) {
+      const ticket = findResumeTicket(this.state, resumeToken, now);
+
+      if (ticket !== null) {
+        await this.resumePlayer(ws, attachment, ticket);
+        return;
+      }
+    }
+
     if (message.intent !== 'create' && message.intent !== 'join') {
       sendError(ws, 'bad-message', 'Hello must say create or join.');
       return;
@@ -223,7 +252,7 @@ export class Room implements DurableObject {
         this.state,
         connections,
         attachment.roomName,
-        Date.now(),
+        now,
       );
 
       if (!decision.ok) {
@@ -237,16 +266,31 @@ export class Room implements DurableObject {
       }
 
       this.state = decision.state;
-      const playerId = this.attachPlayer(ws, attachment, nickname);
+      const identity = this.newPlayer(nickname, now);
+      this.attachPlayer(ws, attachment, identity);
 
-      // Store the room before answering so a fast follow-up create sees it.
-      await this.ctx.storage.put(ROOM_STATE_KEY, decision.state);
-      this.sendWelcome(ws, playerId, 'seated', decision.state.roomName);
+      // Store the room and its first ticket together so a resumed connection
+      // never sees a half-created room.
+      const token = await this.issueResumeToken(identity, now);
+      this.sendWelcome(
+        ws,
+        identity.playerId,
+        identity.role,
+        decision.state.roomName,
+        token,
+      );
       this.broadcastLobby();
       return;
     }
 
-    const decision = decideJoin(this.state, connections, members);
+    const connectedIds = new Set(members.map((member) => member.playerId));
+    const reservedSeats = reservedSeatCount(this.state, now, connectedIds);
+    const decision = decideJoin(
+      this.state,
+      connections,
+      members,
+      reservedSeats,
+    );
 
     if (!decision.ok) {
       if (decision.code === 'room-full') {
@@ -263,28 +307,117 @@ export class Room implements DurableObject {
       return;
     }
 
-    const playerId = this.attachPlayer(ws, attachment, nickname);
-    this.sendWelcome(ws, playerId, 'seated', decision.state.roomName);
+    const identity = this.newPlayer(nickname, now);
+    this.attachPlayer(ws, attachment, identity);
+    const token = await this.issueResumeToken(identity, now);
+    this.sendWelcome(
+      ws,
+      identity.playerId,
+      identity.role,
+      decision.state.roomName,
+      token,
+    );
     this.broadcastLobby();
+  }
+
+  /**
+   * A valid token restores the player identity instead of taking a new seat.
+   * The socket attachment is refreshed from the persisted ticket, and the token
+   * rotates so an old value cannot be replayed.
+   */
+  private async resumePlayer(
+    ws: WebSocket,
+    attachment: SocketAttachment,
+    ticket: ResumeTicket,
+  ): Promise<void> {
+    if (this.state === null) {
+      return;
+    }
+
+    // A flaky network can leave the old socket visible for a moment. The new
+    // connection wins the seat, and the stale socket stops counting as a player.
+    const stale = this.ctx
+      .getWebSockets()
+      .find(
+        (socket) =>
+          socket !== ws &&
+          isJoined(socketAttachment(socket)) &&
+          socketAttachment(socket)?.playerId === ticket.playerId,
+      );
+
+    if (stale !== undefined) {
+      try {
+        stale.serializeAttachment({
+          roomName: attachment.roomName,
+          role: 'seated',
+          ready: false,
+        } satisfies SocketAttachment);
+        stale.close(4009, 'Resumed elsewhere');
+      } catch {
+        // The old socket may already be closing; the new one still resumes.
+      }
+    }
+
+    const now = Date.now();
+    const identity: ResumeIdentity = {
+      playerId: ticket.playerId,
+      nickname: ticket.nickname,
+      role: ticket.role,
+      ready: ticket.ready,
+      joinedAt: ticket.joinedAt,
+    };
+
+    this.attachPlayer(ws, attachment, identity);
+    const token = await this.issueResumeToken(identity, now);
+    this.sendWelcome(
+      ws,
+      identity.playerId,
+      identity.role,
+      this.state.roomName,
+      token,
+    );
+    this.broadcastLobby();
+    await this.maybeStartRun();
+  }
+
+  private newPlayer(nickname: string, now: number): ResumeIdentity {
+    return {
+      playerId: crypto.randomUUID(),
+      nickname,
+      role: 'seated',
+      ready: false,
+      joinedAt: now,
+    };
   }
 
   private attachPlayer(
     ws: WebSocket,
     attachment: SocketAttachment,
-    nickname: string,
-  ): string {
-    const playerId = crypto.randomUUID();
-
+    identity: ResumeIdentity,
+  ): void {
     ws.serializeAttachment({
       ...attachment,
-      playerId,
-      nickname,
-      role: 'seated',
-      ready: false,
-      joinedAt: Date.now(),
+      playerId: identity.playerId,
+      nickname: identity.nickname,
+      role: identity.role,
+      ready: identity.ready,
+      joinedAt: identity.joinedAt,
     } satisfies SocketAttachment);
+  }
 
-    return playerId;
+  /** Persist a token before telling the client it exists. */
+  private async issueResumeToken(
+    identity: ResumeIdentity,
+    now: number,
+  ): Promise<string> {
+    const token = crypto.randomUUID();
+
+    if (this.state !== null) {
+      this.state = withResumeTicket(this.state, identity, token, now);
+      await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+    }
+
+    return token;
   }
 
   private async handleReady(ws: WebSocket, ready: boolean): Promise<void> {
@@ -304,6 +437,18 @@ export class Room implements DurableObject {
     }
 
     ws.serializeAttachment({ ...attachment, ready } satisfies SocketAttachment);
+
+    const nextState = updateResumeTicket(
+      this.state,
+      attachment.playerId,
+      { ready },
+      Date.now(),
+    );
+    if (nextState !== this.state) {
+      this.state = nextState;
+      await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
+    }
+
     this.broadcastLobby();
     await this.maybeStartRun();
   }
@@ -365,12 +510,13 @@ export class Room implements DurableObject {
     playerId: string,
     role: PlayerRole,
     roomName: string,
+    resumeToken: string,
   ): void {
     const welcome: WelcomeMessage = {
       type: 'welcome',
       playerId,
       role,
-      resumeToken: crypto.randomUUID(),
+      resumeToken,
       snapshot: buildRoomSnapshot(
         roomName,
         this.currentMembers(),
@@ -401,6 +547,22 @@ export class Room implements DurableObject {
       } catch {
         // A socket that is closing must not block the rest of the lobby.
       }
+    }
+  }
+
+  /**
+   * A network drop keeps the ticket so the seat can be resumed. An explicit
+   * leave removes it so the seat is free immediately.
+   */
+  private async invalidateResumeToken(playerId: string): Promise<void> {
+    if (this.state === null) {
+      return;
+    }
+
+    const nextState = withoutResumeTicket(this.state, playerId);
+    if (nextState !== this.state) {
+      this.state = nextState;
+      await this.ctx.storage.put(ROOM_STATE_KEY, this.state);
     }
   }
 

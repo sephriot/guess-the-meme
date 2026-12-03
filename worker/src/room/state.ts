@@ -15,16 +15,30 @@ export const MIN_SEATED_PLAYERS = 2;
 /** Nicknames are display labels, trimmed to this length before joining. */
 export const NICKNAME_MAX_LENGTH = 20;
 
+/** A short-lived claim on a player identity, including their seat and ready flag. */
+export interface ResumeTicket {
+  token: string;
+  playerId: string;
+  nickname: string;
+  role: PlayerRole;
+  ready: boolean;
+  joinedAt: number;
+  expiresAt: number;
+}
+
 /**
  * The persisted part of a room. Members live on their own WebSockets (see
  * `SocketAttachment` in `room.ts`) so the Hibernation API can restore them
- * without rewriting room storage on every connection.
+ * without rewriting room storage on every connection. Resume tickets are kept
+ * in storage so a dropped player can reclaim a seat after hibernation too.
  */
 export interface RoomState {
   roomName: string;
   createdAt: number;
   /** Set once the all-ready start rule fires; ready messages are ignored after. */
   runStartedAt?: number;
+  /** Short-lived tokens that keep seats reserved across a disconnect. */
+  resumeTickets?: ResumeTicket[];
 }
 
 /** A player currently connected to the room, before it becomes a wire message. */
@@ -71,13 +85,19 @@ export function seatedCount(members: readonly RoomMember[]): number {
   return seatedMembers(members).length;
 }
 
-export function isRoomFull(members: readonly RoomMember[]): boolean {
-  return seatedCount(members) >= MAX_SEATED_PLAYERS;
+export function isRoomFull(
+  members: readonly RoomMember[],
+  reservedSeats = 0,
+): boolean {
+  return seatedCount(members) + reservedSeats >= MAX_SEATED_PLAYERS;
 }
 
 /** The next seated join is allowed only while a free seat remains. */
-export function decideSeat(members: readonly RoomMember[]): SeatDecision {
-  return isRoomFull(members)
+export function decideSeat(
+  members: readonly RoomMember[],
+  reservedSeats = 0,
+): SeatDecision {
+  return isRoomFull(members, reservedSeats)
     ? { ok: false, code: 'room-full' }
     : { ok: true };
 }
@@ -114,18 +134,20 @@ export function decideCreate(
 /**
  * Join succeeds only on an active room with a free seat. A stored room with no
  * connections is treated as missing, which keeps "a room never exists without
- * a player".
+ * a player". `reservedSeats` counts disconnected players still holding a
+ * short-lived resume token, so they are not accidentally given away.
  */
 export function decideJoin(
   state: RoomState | null,
   connections: number,
   members: readonly RoomMember[] = [],
+  reservedSeats = 0,
 ): JoinDecision {
   if (state === null || connections < 1) {
     return { ok: false, code: 'room-not-found' };
   }
 
-  const seat = decideSeat(members);
+  const seat = decideSeat(members, reservedSeats);
   if (!seat.ok) {
     return seat;
   }
