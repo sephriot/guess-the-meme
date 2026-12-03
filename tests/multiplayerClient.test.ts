@@ -117,12 +117,14 @@ describe('form validation', () => {
 });
 
 describe('server error copy', () => {
-  it('uses the exact English messages required by the design', () => {
+  it('uses clear English messages for every room error', () => {
     expect(errorCopy('room-exists')).toBe(
-      'That room already exists. Pick another name or join it.',
+      'Pick another name, or join the existing room.',
     );
-    expect(errorCopy('room-not-found')).toBe('Room not found.');
-    expect(errorCopy('room-full')).toBe('Room is full.');
+    expect(errorCopy('room-not-found')).toBe(
+      'Check the name, or ask your friend to create the room.',
+    );
+    expect(errorCopy('room-full')).toBe('Try another room, or play solo.');
     expect(errorCopy('invalid-name')).toBe(
       'Invalid room name (3–24 letters, numbers, or dashes).',
     );
@@ -250,7 +252,9 @@ describe('lobby state', () => {
     });
 
     expect(state.view).toBe('error');
-    expect(state.errorMessage).toBe('Room not found.');
+    expect(state.errorMessage).toBe(
+      'Check the name, or ask your friend to create the room.',
+    );
   });
 
   it('falls back to the form without losing the room name', () => {

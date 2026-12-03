@@ -71,7 +71,7 @@ function renderForm(state: MultiplayerState): string {
         <p class="eyebrow">Play with friends</p>
         <h1 class="title title--compact">Choose a room</h1>
         <p class="mp-lead">
-          Create a room and share its name, or join a room a friend already made.
+          Create a room and share its name or link with friends, or join a room a friend already made.
         </p>
         <div class="mp-tabs" role="group" aria-label="Create or join a room">
           <button
@@ -199,6 +199,7 @@ function renderLobby(
           ${renderMembers(state)}
         </ul>
         <p class="mp-copy">
+          Invite friends with the room name or share this page link.
           The game starts when everyone is ready (at least two players).
         </p>
         ${
@@ -241,11 +242,26 @@ function renderRunStarted(state: MultiplayerState): string {
   `;
 }
 
+function errorTitle(code: MultiplayerState['errorCode']): string {
+  switch (code) {
+    case 'room-not-found':
+      return 'Room not found';
+    case 'room-exists':
+      return 'Room already exists';
+    case 'room-full':
+      return 'Room is full';
+    case 'quota-exhausted':
+      return 'Multiplayer is busy';
+    default:
+      return 'Could not connect';
+  }
+}
+
 function renderError(state: MultiplayerState): string {
   const message =
     state.errorMessage ?? 'Something went wrong. Try again, or play solo.';
   const busy = state.errorCode === 'quota-exhausted';
-  const title = busy ? 'Multiplayer is busy' : 'Could not connect';
+  const title = errorTitle(state.errorCode);
   const joinButton =
     !busy && state.errorCode === 'room-exists'
       ? `

@@ -35,13 +35,29 @@ npm run preview
 
 Multiplayer rooms use a separate Cloudflare Worker in [`worker/`](../worker). It runs on the Workers Free plan with SQLite-backed Durable Objects, one object per normalized room name. Solo play never imports or calls this package.
 
+### Run the Worker locally
+
 ```bash
 # Install the Worker's own dependencies
 npm --prefix worker install
 
-# Run the Worker locally (GET /health, WebSocket /room/:name)
+# Start the local Worker on http://localhost:8787 (GET /health, WebSocket /room/:name)
 npm --prefix worker run dev
+```
 
+Local Durable Object state lives in `worker/.wrangler/`, which is gitignored; delete that folder for a clean slate. Local dev does not need a Cloudflare login or any secret.
+
+In a second terminal, point the static site at the local Worker:
+
+```bash
+VITE_MP_SERVER_URL=http://localhost:8787 npm run dev
+```
+
+`src/multiplayer/config.ts` reads `VITE_MP_SERVER_URL` when set and otherwise uses the deployed Worker at `https://guess-the-meme-rooms.sephriot.workers.dev`. You can put the same variable in `.env.local` (never commit it). A missing or unreachable room server never affects solo play. Open `http://localhost:5173/?room=movie-night` to test the invite-link prefill.
+
+### Worker checks
+
+```bash
 # Logic tests and type checks
 npm --prefix worker test
 npm --prefix worker run typecheck
@@ -50,7 +66,7 @@ npm --prefix worker run typecheck
 cd worker && npx wrangler deploy --dry-run
 ```
 
-The static site reads the room server URL from `src/multiplayer/config.ts`: `VITE_MP_SERVER_URL` when set, otherwise `https://guess-the-meme-rooms.sephriot.workers.dev`. The Worker is deployed separately from the static site; a Worker failure never blocks the Pages deploy.
+The Worker is deployed separately from the static site; a Worker failure never blocks the Pages deploy.
 
 ### Free-plan guardrails
 
@@ -161,7 +177,7 @@ The workflow reads the secrets only in the deploy step and never echoes them. Th
 - **Internet is required.** The static app needs a connection to fetch meme clips from `media.giphy.com`; there is no offline mode.
 - **The API key is optional.** Clips load from the public direct MP4 URL, so the game works without a key. A key only enables the optional `api.giphy.com` fallback and is subject to Giphy's rate limits.
 - **Clips can disappear.** Giphy may take a meme down; if a clip stops loading, the round shows an English error card and the game continues. Replace the `giphyId` or remove the entry.
-- **Local only in v1.** The high score is stored in this browser's `localStorage`; there are no accounts and no multiplayer (planned for v2).
+- **Local scores only.** The high score is stored in this browser's `localStorage`; there are no accounts. Multiplayer rooms are temporary and their scores are not saved.
 
 ## Definition of Done v1 (release bar)
 

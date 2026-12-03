@@ -69,6 +69,9 @@ describe('multiplayer form screen', () => {
     expect(html).toContain('data-action="select-join"');
     expect(html).toContain('data-action="play-solo"');
     expect(html).toContain('value="movie-night"');
+    expect(html).toContain(
+      'Create a room and share its name or link with friends',
+    );
   });
 
   it('shows the invalid room name error in English', () => {
@@ -101,9 +104,12 @@ describe('lobby screen', () => {
     expect(html).toContain('aria-pressed="true"');
   });
 
-  it('says the game starts when everyone is ready and has no start button', () => {
+  it('explains how to invite and that the game starts when everyone is ready', () => {
     const html = renderMultiplayerScreen(lobbyState());
 
+    expect(html).toContain(
+      'Invite friends with the room name or share this page link.',
+    );
     expect(html).toContain(
       'The game starts when everyone is ready (at least two players).',
     );
@@ -140,8 +146,22 @@ describe('multiplayer status screens', () => {
     });
     const html = renderMultiplayerScreen(errorState);
 
+    expect(html).toContain('Room already exists');
+    expect(html).toContain('Pick another name, or join the existing room.');
+    expect(html).toContain('data-action="play-solo"');
+  });
+
+  it('shows a clear error for an unknown room name', () => {
+    const errorState = applyServerMessage(lobbyState(), {
+      type: 'error',
+      code: 'room-not-found',
+      message: 'No active room with that name.',
+    });
+    const html = renderMultiplayerScreen(errorState);
+
+    expect(html).toContain('Room not found');
     expect(html).toContain(
-      'That room already exists. Pick another name or join it.',
+      'Check the name, or ask your friend to create the room.',
     );
     expect(html).toContain('data-action="play-solo"');
   });

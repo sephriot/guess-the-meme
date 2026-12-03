@@ -107,11 +107,11 @@ export function invalidRoomNameCopy(): string {
 export function errorCopy(code: ErrorCode): string {
   switch (code) {
     case 'room-exists':
-      return 'That room already exists. Pick another name or join it.';
+      return 'Pick another name, or join the existing room.';
     case 'room-not-found':
-      return 'Room not found.';
+      return 'Check the name, or ask your friend to create the room.';
     case 'room-full':
-      return 'Room is full.';
+      return 'Try another room, or play solo.';
     case 'invalid-name':
       return invalidRoomNameCopy();
     case 'invalid-nickname':
