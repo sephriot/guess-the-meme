@@ -8,7 +8,7 @@ These are the rules for new work. Do not quietly trade them away for a feature.
 
 - The whole game fits on one screen, with no scrolling, on phones as well as larger displays.
 - Layout stays stable. Answering must not shrink or jump the page. The clip unblurs in place, the round result appears as an overlay on it, and the next round starts on its own after a short pause.
-- The interface and the meme library are English-only.
+- The interface is available in English, Polish, Spanish, French and Italian, with English as the default. Meme names stay in their original form.
 - Content is family-friendly: no politics, tragedies, or images of children. If a clip is unclear, misleading, or borderline, leave it out rather than force it in.
 - Clips are streamed from Giphy at play time and are never stored in this repository. The game shows Giphy attribution. Do not scrape third-party meme encyclopedias or commit downloaded media.
 - Game rules — how a run is structured, how time and points work, and how the three wrong answers are chosen — stay independent of the user interface. Later modes, such as playing together, should reuse that core rather than rewrite it.

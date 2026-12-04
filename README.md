@@ -2,6 +2,8 @@
 
 A browser game: a meme clip starts heavily blurred and sharpens over 10 seconds. Pick the right name from four English answers before it becomes obvious. Twelve rounds, faster correct guesses score more, and your high score is saved locally. You can also play with friends in a named room; solo play never depends on the room server.
 
+The interface is available in English (default), Polish, Spanish, French and Italian.
+
 **Play:** https://sephriot.github.io/guess-the-meme/
 
 ## How it plays

@@ -347,6 +347,16 @@ export function mountGame({
   };
 
   const handleKeyDown = (event: KeyboardEvent): void => {
+    const target = event.target;
+
+    if (
+      (target instanceof Element &&
+        target.closest('[data-language-switcher]') !== null) ||
+      document.querySelector('[data-language-switcher][data-open="true"]') !== null
+    ) {
+      return;
+    }
+
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }

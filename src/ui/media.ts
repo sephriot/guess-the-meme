@@ -6,6 +6,7 @@ import {
   type GiphyErrorCode,
 } from '../data/giphy';
 import { blurForTime } from '../game/scoring';
+import { t } from '../i18n';
 import type { Meme } from '../types';
 
 export const MEDIA_LOAD_FALLBACK_MS = 8_000;
@@ -23,19 +24,8 @@ export type MediaErrorCode =
 
 export interface MediaErrorInfo {
   code: MediaErrorCode;
-  title: string;
-  message: string;
   fallbackAvailable: boolean;
 }
-
-const MEDIA_ERROR_MESSAGES: Record<MediaErrorCode, string> = {
-  MISSING_API_KEY: 'The Giphy API key is missing, so this clip cannot load.',
-  UNAUTHORIZED: 'Giphy rejected the API key, so this clip cannot load.',
-  RATE_LIMITED: "Giphy's rate limit was reached. This clip cannot load right now.",
-  NETWORK_ERROR: 'Could not reach Giphy. Check your internet connection and try again.',
-  MISSING_MEDIA: 'This meme has no playable clip configured.',
-  LOAD_FAILED: 'This clip could not be loaded from Giphy.',
-};
 
 const GIPHY_ERROR_CODES: Record<GiphyErrorCode, MediaErrorCode> = {
   MISSING_API_KEY: 'MISSING_API_KEY',
@@ -55,8 +45,6 @@ export function createMediaError(
 ): MediaErrorInfo {
   return {
     code,
-    title: 'Clip unavailable',
-    message: MEDIA_ERROR_MESSAGES[code],
     fallbackAvailable,
   };
 }
@@ -206,7 +194,7 @@ export class MemeMediaPlayer {
     this.video.setAttribute('loop', '');
     this.video.setAttribute('playsinline', '');
     this.video.setAttribute('autoplay', '');
-    this.video.setAttribute('aria-label', 'Meme clip');
+    this.video.setAttribute('aria-label', t('round.clipAria'));
 
     this.video.addEventListener('error', () => {
       this.handlePlaybackError();
@@ -214,6 +202,7 @@ export class MemeMediaPlayer {
   }
 
   mount({ container, meme, onReady, onError }: MountMemeMediaOptions): void {
+    this.video.setAttribute('aria-label', t('round.clipAria'));
     this.onReady = onReady;
     this.onError = onError ?? null;
 

@@ -1,6 +1,6 @@
 # Agent conventions
 
-You are working on **Guess the Meme**. Follow [`ROADMAP.md`](./ROADMAP.md) for product direction. All documentation and all game UI, button labels, and meme names are in English.
+You are working on **Guess the Meme**. Follow [`ROADMAP.md`](./ROADMAP.md) for product direction. English is the default and source language of the game; the interface is localized into Polish, Spanish, French and Italian through `src/i18n/`, while meme names stay in their original form. Repository documentation, code and comments are written in English.
 
 ## How to pick work
 
@@ -14,7 +14,7 @@ You are working on **Guess the Meme**. Follow [`ROADMAP.md`](./ROADMAP.md) for p
 - Single-player stays on the static site, unchanged, and must never depend on the room server. Multiplayer screens live in the same static site; the only backend is the room server in `worker/`, on free plans only (see [docs/MULTIPLAYER.md](./docs/MULTIPLAYER.md)). No extra UI framework.
 - A run is 12 rounds of 10 seconds. Scoring, blur, and other constants live in `src/config.ts`.
 - `src/game/*` must stay free of the DOM (inject a clock; do not call `Date.now()` inside the engine).
-- English UI only. Safe-for-work memes only (`sfw: true` required in the loader).
+- The default and source language is English. The UI is localized into Polish, Spanish, French and Italian through `src/i18n/`; new user-visible strings must be added to `en.ts` and to every locale table. Safe-for-work memes only (`sfw: true` required in the loader).
 - Prefer a video element with a Giphy MP4 and a CSS blur, not raw GIF files.
 
 ## Secrets and media (hard rules)
@@ -33,8 +33,10 @@ You are working on **Guess the Meme**. Follow [`ROADMAP.md`](./ROADMAP.md) for p
 
 ## Language (hard rule)
 
-- **All repository content must be English** — docs, code comments, test names, UI strings, commit messages, pull requests, and GitHub issues.
-- Do not add Polish or any other language. Proper names may keep their original spelling.
+- **Repository documentation, code, comments, tests, commits and issues stay English.**
+- The **only** place non-English text is allowed is the translation tables under `src/i18n/`.
+- The game's default and source UI language is English. New user-visible strings go into `src/i18n/en.ts` and then into every other locale table.
+- Meme names stay English / in their original form in the answer options and reveal. Proper names may keep their original spelling.
 
 ## Git
 

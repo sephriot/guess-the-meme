@@ -31,6 +31,12 @@ npm run preview
 
 `.env`, `.env.*`, and `*.local` are gitignored, so `.env.local` stays on your machine. The key is read only from `import.meta.env.VITE_GIPHY_API_KEY`; there is no hardcoded fallback. The game plays clips without a key, and a missing key does not produce an error on the happy path or break the build.
 
+## Translations
+
+The English source strings live in [`src/i18n/en.ts`](../src/i18n/en.ts). The Polish, Spanish, French and Italian tables next to it are typed as `Messages`, so a missing or extra key fails `npm run build`. Add a user-visible string to every table and render it with `t('key', { name: value })`. `tests/i18n.test.ts` checks key parity, empty strings, placeholders, and the English default.
+
+English is the default for every first visit; the game never reads the browser language. The chosen locale is stored in `localStorage` under `guess-the-meme.locale`, and `<html lang>` follows the choice. To add a language, create its table, add the code to `LOCALES` and `LOCALE_NAMES`, and register the table in `src/i18n/index.ts`. Meme names are not translated.
+
 ## Room server
 
 Multiplayer rooms use a separate Cloudflare Worker in [`worker/`](../worker). It runs on the Workers Free plan with SQLite-backed Durable Objects, one object per normalized room name. Solo play never imports or calls this package.
@@ -111,7 +117,7 @@ If a key is configured, it is inlined into the client JavaScript at build time. 
 | Local (optional) | `.env.local` → `VITE_GIPHY_API_KEY` |
 | GitHub Pages build (optional) | repository Actions secret named `VITE_GIPHY_API_KEY`, passed as an env var to `npm run build` |
 
-Do not echo the key in CI logs or issue comments, and never commit `.env*` files. If the network is unavailable, the round screen shows an English error card instead of crashing, and the player can continue without a clip for zero points.
+Do not echo the key in CI logs or issue comments, and never commit `.env*` files. If the network is unavailable, the round screen shows a localized error card instead of crashing, and the player can continue without a clip for zero points.
 
 ## Media
 
@@ -140,7 +146,7 @@ All memes live in [`data/memes.json`](../data/memes.json). To add one:
    ```
 
    - `id` is stable kebab-case and must be unique — never change it after release.
-   - `name` is the English answer shown on the button; keep it short.
+   - `name` is the answer shown on the button; meme names stay in their original form and are never translated.
    - `aliases` and `tags` are optional arrays; tags drive the distractors, so reuse existing tags where possible.
    - `difficulty` is `easy`, `medium`, or `hard`.
    - `sfw` must be `true` — entries without it are rejected by the loader.
@@ -176,7 +182,7 @@ The workflow reads the secrets only in the deploy step and never echoes them. Th
 
 - **Internet is required.** The static app needs a connection to fetch meme clips from `media.giphy.com`; there is no offline mode.
 - **The API key is optional.** Clips load from the public direct MP4 URL, so the game works without a key. A key only enables the optional `api.giphy.com` fallback and is subject to Giphy's rate limits.
-- **Clips can disappear.** Giphy may take a meme down; if a clip stops loading, the round shows an English error card and the game continues. Replace the `giphyId` or remove the entry.
+- **Clips can disappear.** Giphy may take a meme down; if a clip stops loading, the round shows a localized error card and the game continues. Replace the `giphyId` or remove the entry.
 - **Local scores only.** The high score is stored in this browser's `localStorage`; there are no accounts. Multiplayer rooms are temporary and their scores are not saved.
 
 ## Definition of Done v1 (release bar)
@@ -188,7 +194,7 @@ v1 is done when all of these are true:
 - [ ] Four answer buttons per round.
 - [ ] The meme clip starts blurred and sharpens over time.
 - [ ] Score depends on how fast the answer is given.
-- [ ] UI and meme names are in English.
+- [ ] The UI is available in five languages with English as the default; meme names stay in their original form.
 - [ ] End screen with total score and hit count.
 - [ ] Local high score is saved.
 - [ ] “Powered by GIPHY” attribution is shown.

@@ -1,7 +1,9 @@
 import { ROUNDS_PER_GAME, ROUND_MS } from '../config';
 import type { GameState, RoundState } from '../game/engine';
+import { t, type MessageKey } from '../i18n';
 import {
   MEDIA_SKIP_OPTION_ID,
+  type MediaErrorCode,
   type MediaErrorInfo,
 } from './media';
 
@@ -58,25 +60,35 @@ function assetUrl(path: string): string {
   return `${base.endsWith('/') ? base : `${base}/`}${path}`;
 }
 
+const MEDIA_ERROR_KEYS: Record<MediaErrorCode, MessageKey> = {
+  MISSING_API_KEY: 'error.missingApiKey',
+  UNAUTHORIZED: 'error.unauthorized',
+  RATE_LIMITED: 'error.rateLimited',
+  NETWORK_ERROR: 'error.network',
+  MISSING_MEDIA: 'error.missingMedia',
+  LOAD_FAILED: 'error.loadFailed',
+};
+
 function renderMediaErrorCard(error: MediaErrorInfo, interactive: boolean): string {
   const fallbackButton = error.fallbackAvailable
-    ? '<button type="button" class="button button--secondary" data-action="use-media-fallback">Use fallback clip</button>'
+    ? `<button type="button" class="button button--secondary" data-action="use-media-fallback">${t('error.useFallback')}</button>`
     : '';
   const hint = error.fallbackAvailable
-    ? 'Use the fallback clip, or continue without a clip. Continuing scores 0 points for this round.'
-    : 'You can continue without a clip. This round scores 0 points.';
+    ? t('error.hintFallback')
+    : t('error.hintNoFallback');
+  const messageKey = MEDIA_ERROR_KEYS[error.code] ?? 'error.loadFailed';
 
   return `
     <div class="media-error" role="status">
-      <p class="media-error__title">${escapeHtml(error.title)}</p>
-      <p class="media-error__message">${escapeHtml(error.message)}</p>
+      <p class="media-error__title">${escapeHtml(t('error.title'))}</p>
+      <p class="media-error__message">${escapeHtml(t(messageKey))}</p>
       ${
         interactive
           ? `
-            <p class="media-error__hint">${hint}</p>
+            <p class="media-error__hint">${escapeHtml(hint)}</p>
             <div class="media-error__actions">
               ${fallbackButton}
-              <button type="button" class="button button--primary" data-action="skip-media">Continue without clip</button>
+              <button type="button" class="button button--primary" data-action="skip-media">${t('error.continue')}</button>
             </div>
           `
           : ''
@@ -91,20 +103,19 @@ export function renderStartScreen(): string {
   return `
     <main class="screen screen--start">
       <section class="panel panel--start">
-        <p class="eyebrow">A quick meme quiz</p>
-        <h1 class="title">Guess the Meme</h1>
+        <p class="eyebrow">${t('start.eyebrow')}</p>
+        <h1 class="title">${t('app.name')}</h1>
         <p class="lead">
-          A meme clip starts blurred and sharpens over ${seconds} seconds.
-          Pick the right name before the time runs out.
+          ${t('start.lead', { seconds })}
         </p>
         <ul class="rules">
-          <li><strong>${ROUNDS_PER_GAME} rounds</strong> with four answers each.</li>
-          <li><strong>Answer fast</strong> to score more points.</li>
-          <li><strong>One guess</strong> per round.</li>
+          <li>${t('start.rule.rounds', { rounds: ROUNDS_PER_GAME })}</li>
+          <li>${t('start.rule.fast')}</li>
+          <li>${t('start.rule.singleGuess')}</li>
         </ul>
         <div class="start-actions">
-          <button type="button" class="button button--primary" data-action="play">Play</button>
-          <button type="button" class="button button--secondary" data-action="open-multiplayer">Play with friends</button>
+          <button type="button" class="button button--primary" data-action="play">${t('start.play')}</button>
+          <button type="button" class="button button--secondary" data-action="open-multiplayer">${t('start.playWithFriends')}</button>
         </div>
       </section>
     </main>
@@ -127,7 +138,7 @@ export function renderRoundScreen(
   const isMultiplayer = screenOptions.mode === 'multiplayer';
   const isSpectator = isMultiplayer && screenOptions.spectator === true;
   const answersDisabled = isReveal || screenOptions.answersDisabled === true;
-  const timerLabel = screenOptions.timerLabel ?? 'Time left';
+  const timerLabel = screenOptions.timerLabel ?? t('round.timeLeft');
 
   const elapsedMs = Math.min(Math.max(round.elapsedMs, 0), ROUND_MS);
   const remainingMs = Math.max(0, ROUND_MS - elapsedMs);
@@ -171,7 +182,7 @@ export function renderRoundScreen(
       : `
         <div class="media-loading" data-media-loading role="status" aria-live="polite">
           <span class="media-loading__spinner" aria-hidden="true"></span>
-          <span class="media-loading__text">Loading clip…</span>
+          <span class="media-loading__text">${t('round.loadingClip')}</span>
           <span class="media-skeleton" aria-hidden="true">
             <span class="media-skeleton__bar media-skeleton__bar--wide"></span>
             <span class="media-skeleton__bar media-skeleton__bar--medium"></span>
@@ -188,24 +199,24 @@ export function renderRoundScreen(
     if (isSpectator) {
       headline = 'Round over';
     } else if (round.correct) {
-      headline = `Correct! +${formatScore(round.score)} points`;
+      headline = t('reveal.correct', { score: formatScore(round.score) });
     } else if (mediaSkipped) {
-      headline = 'Clip unavailable. +0 points';
+      headline = t('reveal.mediaUnavailable');
     } else if (isMultiplayer && round.timedOut) {
       headline = "Time's up! +0 points";
     } else if (isMultiplayer) {
       headline = 'Not quite. +0 points';
     } else if (round.timedOut) {
-      headline = "Time's up! +0 points";
+      headline = t('reveal.timeUp');
     } else {
-      headline = 'Not quite. +0 points';
+      headline = t('reveal.wrong');
     }
 
     const overlayAction = isMultiplayer ? '' : ' data-action="advance"';
     const overlayModifier = isMultiplayer ? ' reveal-overlay--static' : '';
     const hint = isMultiplayer
       ? 'The room starts the following round automatically.'
-      : 'Tap the clip or press Enter to continue';
+      : t('reveal.hint');
     const revealDetails = screenOptions.revealDetails ?? '';
     const cardModifier =
       isSpectator
@@ -218,7 +229,7 @@ export function renderRoundScreen(
       <div class="reveal-overlay${overlayModifier}"${overlayAction} aria-live="polite">
         <div class="reveal-overlay__card${cardModifier}">
           <p class="reveal-overlay__headline">${headline}</p>
-          <p class="reveal-overlay__answer">The answer was <strong>${escapeHtml(round.meme.name)}</strong>.</p>${revealDetails}
+          <p class="reveal-overlay__answer">${t('reveal.answer', { name: escapeHtml(round.meme.name) })}</p>${revealDetails}
           <p class="reveal-overlay__hint">${hint}</p>
         </div>
       </div>
@@ -237,15 +248,15 @@ export function renderRoundScreen(
   return `
     <main class="screen screen--round">
       <header class="round-header">
-        <span class="eyebrow">Guess the Meme</span>
-        <span class="round-header__count">Round ${roundNumber} of ${totalRounds}</span>
+        <span class="eyebrow">${t('app.name')}</span>
+        <span class="round-header__count">${t('round.counter', { current: roundNumber, total: totalRounds })}</span>
       </header>
       ${watchingNote}
-      <section class="timer-block${showDotTrack ? ' timer-block--dots' : ''}" aria-label="Round timer">
+      <section class="timer-block${showDotTrack ? ' timer-block--dots' : ''}" aria-label="${t('round.timerAria')}">
         <div
           class="timer${showDotTrack ? ' timer--dots' : ''}"
           role="progressbar"
-          aria-label="Time remaining"
+          aria-label="${t('round.timeRemainingAria')}"
           aria-valuemin="0"
           aria-valuemax="100"
           aria-valuenow="${Math.round(remainingPercent)}"
@@ -259,7 +270,7 @@ export function renderRoundScreen(
           <span class="timer__value" data-timer-text>${remainingSeconds}s</span>
         </div>
       </section>
-      <section class="meme-stage" aria-label="Meme clip">
+      <section class="meme-stage" aria-label="${t('round.clipAria')}">
         <div
           class="meme-stage__frame${mediaError !== null ? ' meme-stage__frame--error' : ''}"
           data-media-stage
@@ -277,7 +288,7 @@ export function renderRoundScreen(
           />
         </div>
       </section>
-      <section class="answers" aria-label="Answer choices, keys 1 to 4">
+      <section class="answers" aria-label="${t('round.answersAria')}">
         ${options}
       </section>
     </main>
@@ -290,22 +301,22 @@ export function renderEndScreen(snapshot: GameSnapshot): string {
   return `
     <main class="screen screen--end">
       <section class="panel panel--end">
-        <p class="eyebrow">Game over</p>
-        <h1 class="title title--compact">Your score</h1>
+        <p class="eyebrow">${t('results.eyebrow')}</p>
+        <h1 class="title title--compact">${t('results.title')}</h1>
         <p class="final-score">${formatScore(snapshot.totalScore)}</p>
-        <p class="lead">${snapshot.correctCount} of ${totalRounds} correct</p>
+        <p class="lead">${t('results.correctCount', { correct: snapshot.correctCount, total: totalRounds })}</p>
         ${
           snapshot.isNewHighScore
-            ? '<p class="record-badge">New high score!</p>'
+            ? `<p class="record-badge">${t('results.newHighScore')}</p>`
             : ''
         }
         <div class="score-grid">
           <div class="score-card">
-            <span class="score-card__label">High score</span>
+            <span class="score-card__label">${t('results.highScore')}</span>
             <span class="score-card__value">${formatScore(snapshot.highScore)}</span>
           </div>
         </div>
-        <button type="button" class="button button--primary" data-action="play-again">Play again</button>
+        <button type="button" class="button button--primary" data-action="play-again">${t('results.playAgain')}</button>
       </section>
     </main>
   `;
