@@ -37,6 +37,8 @@ The English source strings live in [`src/i18n/en.ts`](../src/i18n/en.ts). The Po
 
 English is the default for every first visit; the game never reads the browser language. The chosen locale is stored in `localStorage` under `guess-the-meme.locale`, and `<html lang>` follows the choice. To add a language, create its table, add the code to `LOCALES` and `LOCALE_NAMES`, and register the table in `src/i18n/index.ts`. Meme names are not translated.
 
+Multiplayer copy uses the same tables. The client maps every server `ErrorCode` and its own connection failures to message keys and resolves them with `t()` at render time, so it never shows the server's `message` text.
+
 ## Room server
 
 Multiplayer rooms use a separate Cloudflare Worker in [`worker/`](../worker). It runs on the Workers Free plan with SQLite-backed Durable Objects, one object per normalized room name. Solo play never imports or calls this package.

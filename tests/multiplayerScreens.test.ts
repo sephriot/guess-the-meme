@@ -81,7 +81,7 @@ describe('multiplayer form screen', () => {
     });
     const html = renderMultiplayerScreen({
       ...state,
-      formError: 'Invalid room name (3–24 letters, numbers, or dashes).',
+      formErrorKey: 'mp.form.roomError',
     });
 
     expect(html).toContain(

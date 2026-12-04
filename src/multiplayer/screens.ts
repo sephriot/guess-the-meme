@@ -1,4 +1,7 @@
+import { t, type MessageKey } from '../i18n';
 import {
+  errorKey,
+  errorTitleKey,
   lobbyStatusCopy,
   localMember,
   type MultiplayerState,
@@ -20,6 +23,9 @@ function escapeHtml(value: string): string {
 }
 
 export interface MultiplayerScreenOptions {
+  /** The copy feedback is stored as a key so a language change re-renders it. */
+  copyStatusKey?: MessageKey | null;
+  /** Pre-translated fallback used by older callers; prefer `copyStatusKey`. */
   copyStatus?: string | null;
 }
 
@@ -34,7 +40,7 @@ function renderColorSwatch(color: string | undefined): string {
 
 function renderMembers(state: MultiplayerState): string {
   if (state.members.length === 0) {
-    return '<li class="member member--empty">Waiting for players…</li>';
+    return `<li class="member member--empty">${t('mp.member.waiting')}</li>`;
   }
 
   return state.members
@@ -42,18 +48,20 @@ function renderMembers(state: MultiplayerState): string {
       const isLocal = member.playerId === state.playerId;
       const isSpectator = member.role === 'spectator';
       const status = isSpectator
-        ? 'Watching'
+        ? t('mp.member.watching')
         : member.ready
-          ? 'Ready'
-          : 'Not ready';
+          ? t('mp.member.ready')
+          : t('mp.member.notReady');
       const modifier = isSpectator
         ? ' member--spectator'
         : member.ready
           ? ' member--ready'
           : '';
-      const you = isLocal ? ' <span class="member__you">You</span>' : '';
+      const you = isLocal
+        ? ` <span class="member__you">${t('mp.member.you')}</span>`
+        : '';
       const role = isSpectator
-        ? ' <span class="member__role">Spectator</span>'
+        ? ` <span class="member__role">${t('mp.member.spectator')}</span>`
         : '';
 
       return `
@@ -68,28 +76,30 @@ function renderMembers(state: MultiplayerState): string {
 
 function renderForm(state: MultiplayerState): string {
   const isCreate = state.intent === 'create';
-  const submitLabel = isCreate ? 'Create room' : 'Join room';
+  const submitLabel = t(
+    isCreate ? 'mp.form.createSubmit' : 'mp.form.joinSubmit',
+  );
   const formError =
-    state.formError === null
+    state.formErrorKey === null
       ? ''
-      : `<p class="mp-error" role="alert">${escapeHtml(state.formError)}</p>`;
+      : `<p class="mp-error" role="alert">${escapeHtml(t(state.formErrorKey))}</p>`;
 
   return `
     <main class="screen screen--multiplayer">
       <section class="panel panel--multiplayer">
-        <p class="eyebrow">Play with friends</p>
-        <h1 class="title title--compact">Choose a room</h1>
+        <p class="eyebrow">${t('mp.eyebrow')}</p>
+        <h1 class="title title--compact">${t('mp.form.title')}</h1>
         <p class="mp-lead">
-          Create a room and share its name or link with friends, or join a room a friend already made.
+          ${t('mp.form.lead')}
         </p>
-        <div class="mp-tabs" role="group" aria-label="Create or join a room">
+        <div class="mp-tabs" role="group" aria-label="${t('mp.form.tabsAria')}">
           <button
             type="button"
             class="mp-tab"
             data-action="select-create"
             aria-pressed="${isCreate ? 'true' : 'false'}"
           >
-            Create
+            ${t('mp.form.createTab')}
           </button>
           <button
             type="button"
@@ -97,12 +107,12 @@ function renderForm(state: MultiplayerState): string {
             data-action="select-join"
             aria-pressed="${isCreate ? 'false' : 'true'}"
           >
-            Join
+            ${t('mp.form.joinTab')}
           </button>
         </div>
         <form class="mp-form" data-multiplayer-form novalidate>
           <label class="mp-field">
-            <span class="mp-field__label">Nickname</span>
+            <span class="mp-field__label">${t('mp.form.nicknameLabel')}</span>
             <input
               class="mp-input"
               name="nickname"
@@ -110,12 +120,12 @@ function renderForm(state: MultiplayerState): string {
               autocomplete="nickname"
               maxlength="20"
               value="${escapeHtml(state.nickname)}"
-              placeholder="Your name"
+              placeholder="${t('mp.form.nicknamePlaceholder')}"
               required
             />
           </label>
           <label class="mp-field">
-            <span class="mp-field__label">Room name</span>
+            <span class="mp-field__label">${t('mp.form.roomLabel')}</span>
             <input
               class="mp-input"
               name="room"
@@ -125,16 +135,16 @@ function renderForm(state: MultiplayerState): string {
               spellcheck="false"
               maxlength="24"
               value="${escapeHtml(state.roomInput)}"
-              placeholder="for example movie-night"
+              placeholder="${t('mp.form.roomPlaceholder')}"
               required
             />
           </label>
-          <p class="mp-hint">3–24 letters, numbers, or dashes.</p>
+          <p class="mp-hint">${t('mp.form.roomHint')}</p>
           ${formError}
           <button type="submit" class="button button--primary">${submitLabel}</button>
         </form>
         <button type="button" class="button button--ghost" data-action="play-solo">
-          Play solo
+          ${t('mp.playSolo')}
         </button>
       </section>
     </main>
@@ -142,21 +152,23 @@ function renderForm(state: MultiplayerState): string {
 }
 
 function renderConnecting(state: MultiplayerState): string {
-  const verb = state.intent === 'create' ? 'Creating' : 'Joining';
+  const verb = t(
+    state.intent === 'create' ? 'mp.connecting.create' : 'mp.connecting.join',
+  );
   const room = state.roomName || state.roomInput;
 
   return `
     <main class="screen screen--multiplayer">
       <section class="panel panel--multiplayer panel--centered" aria-live="polite">
-        <p class="eyebrow">Play with friends</p>
+        <p class="eyebrow">${t('mp.eyebrow')}</p>
         <span class="mp-spinner" aria-hidden="true"></span>
-        <h1 class="title title--compact">${verb} room…</h1>
+        <h1 class="title title--compact">${verb}</h1>
         <p class="mp-lead">
           <strong>${escapeHtml(room)}</strong>
         </p>
-        <p class="mp-hint">This can take a few seconds.</p>
+        <p class="mp-hint">${t('mp.connecting.hint')}</p>
         <button type="button" class="button button--ghost" data-action="play-solo">
-          Play solo
+          ${t('mp.playSolo')}
         </button>
       </section>
     </main>
@@ -170,10 +182,14 @@ function renderLobby(
   const me = localMember(state);
   const isSeated = state.role === 'seated' && me !== undefined;
   const isReady = me?.ready === true;
+  const copyStatusText =
+    options.copyStatusKey !== undefined && options.copyStatusKey !== null
+      ? t(options.copyStatusKey)
+      : (options.copyStatus ?? null);
   const copyStatus =
-    options.copyStatus === undefined || options.copyStatus === null
+    copyStatusText === null
       ? ''
-      : `<p class="mp-hint mp-copy-status" role="status">${escapeHtml(options.copyStatus)}</p>`;
+      : `<p class="mp-hint mp-copy-status" role="status">${escapeHtml(copyStatusText)}</p>`;
   const readyButton = isSeated
     ? `
         <button
@@ -182,7 +198,7 @@ function renderLobby(
           data-action="toggle-ready"
           aria-pressed="${isReady ? 'true' : 'false'}"
         >
-          ${isReady ? 'Ready' : "I'm ready"}
+          ${isReady ? t('mp.member.ready') : t('mp.lobby.ready')}
         </button>
       `
     : '';
@@ -192,7 +208,7 @@ function renderLobby(
       <section class="panel panel--multiplayer">
         <header class="mp-header">
           <div class="mp-header__text">
-            <p class="eyebrow">Room</p>
+            <p class="eyebrow">${t('mp.room')}</p>
             <h1 class="room-name">${escapeHtml(state.roomName)}</h1>
           </div>
           <button
@@ -200,27 +216,26 @@ function renderLobby(
             class="button button--secondary button--small"
             data-action="copy-room"
           >
-            Copy name
+            ${t('mp.lobby.copyName')}
           </button>
         </header>
         ${copyStatus}
-        <ul class="member-list" aria-label="Players in this room">
+        <ul class="member-list" aria-label="${t('mp.lobby.membersAria')}">
           ${renderMembers(state)}
         </ul>
         <p class="mp-copy">
-          Invite friends with the room name or share this page link.
-          The game starts when everyone is ready (at least two players).
+          ${t('mp.lobby.invite')}
         </p>
         ${
           isSeated
             ? ''
-            : '<p class="mp-note">You joined as a spectator. Ready-up is closed for this run.</p>'
+            : `<p class="mp-note">${t('mp.lobby.spectatorNote')}</p>`
         }
-        <p class="mp-hint" aria-live="polite">${lobbyStatusCopy(state)}</p>
+        <p class="mp-hint" aria-live="polite">${escapeHtml(lobbyStatusCopy(state))}</p>
         <div class="mp-actions">
           ${readyButton}
           <button type="button" class="button button--ghost" data-action="leave-room">
-            Leave room
+            ${t('mp.lobby.leave')}
           </button>
         </div>
       </section>
@@ -232,57 +247,41 @@ function renderRunStarted(state: MultiplayerState): string {
   return `
     <main class="screen screen--multiplayer">
       <section class="panel panel--multiplayer">
-        <p class="eyebrow">Room ${escapeHtml(state.roomName)}</p>
-        <h1 class="title title--compact">Run started!</h1>
+        <p class="eyebrow">${t('mp.runStarted.room', { room: escapeHtml(state.roomName) })}</p>
+        <h1 class="title title--compact">${t('mp.runStarted.title')}</h1>
         <p class="mp-lead">
-          Everyone is ready. The game has started for all players in this room.
+          ${t('mp.runStarted.lead')}
         </p>
-        <ul class="member-list" aria-label="Players in this room">
+        <ul class="member-list" aria-label="${t('mp.lobby.membersAria')}">
           ${renderMembers(state)}
         </ul>
         <p class="mp-hint" aria-live="polite">
-          Waiting for the first shared round…
+          ${t('mp.runStarted.waiting')}
         </p>
         <button type="button" class="button button--ghost" data-action="play-solo">
-          Play solo
+          ${t('mp.playSolo')}
         </button>
       </section>
     </main>
   `;
 }
 
-function errorTitle(code: MultiplayerState['errorCode']): string {
-  switch (code) {
-    case 'room-not-found':
-      return 'Room not found';
-    case 'room-exists':
-      return 'Room already exists';
-    case 'room-full':
-      return 'Room is full';
-    case 'quota-exhausted':
-      return 'Multiplayer is busy';
-    default:
-      return 'Could not connect';
-  }
-}
-
 function renderError(state: MultiplayerState): string {
-  const message =
-    state.errorMessage ?? 'Something went wrong. Try again, or play solo.';
   const busy = state.errorCode === 'quota-exhausted';
-  const title = errorTitle(state.errorCode);
+  const title = t(errorTitleKey(state.errorCode));
+  const message = t(errorKey(state.errorCode));
   const joinButton =
     !busy && state.errorCode === 'room-exists'
       ? `
           <button type="button" class="button button--secondary" data-action="join-this-room">
-            Join this room
+            ${t('mp.error.joinThisRoom')}
           </button>
         `
       : '';
   const retryButton = busy
     ? `
           <button type="button" class="button button--primary" data-action="retry-connection">
-            Try again
+            ${t('mp.error.tryAgain')}
           </button>
         `
     : '';
@@ -290,14 +289,14 @@ function renderError(state: MultiplayerState): string {
     ? ''
     : `
           <button type="button" class="button button--primary" data-action="back-to-form">
-            Try another room
+            ${t('mp.error.tryAnotherRoom')}
           </button>
         `;
 
   return `
     <main class="screen screen--multiplayer">
       <section class="panel panel--multiplayer panel--centered"${busy ? ' data-busy="true"' : ''}>
-        <p class="eyebrow">Play with friends</p>
+        <p class="eyebrow">${t('mp.eyebrow')}</p>
         <h1 class="title title--compact">${title}</h1>
         <p class="mp-error mp-error--large" role="alert">${escapeHtml(message)}</p>
         <div class="mp-actions">
@@ -305,7 +304,7 @@ function renderError(state: MultiplayerState): string {
           ${retryButton}
           ${backButton}
           <button type="button" class="button button--ghost" data-action="play-solo">
-            Play solo
+            ${t('mp.playSolo')}
           </button>
         </div>
       </section>
@@ -319,25 +318,25 @@ function renderOffline(state: MultiplayerState): string {
   return `
     <main class="screen screen--multiplayer">
       <section class="panel panel--multiplayer panel--centered">
-        <p class="eyebrow">Play with friends</p>
-        <h1 class="title title--compact">Can't reach the room server</h1>
+        <p class="eyebrow">${t('mp.eyebrow')}</p>
+        <h1 class="title title--compact">${t('mp.error.offlineTitle')}</h1>
         <p class="mp-error mp-error--large" role="alert">
-          Check your connection, then try again. Solo play always works.
+          ${t('mp.error.offline')}
         </p>
         ${
           room.length > 0
-            ? `<p class="mp-hint">Room: ${escapeHtml(room)}</p>`
+            ? `<p class="mp-hint">${t('mp.error.roomHint', { room: escapeHtml(room) })}</p>`
             : ''
         }
         <div class="mp-actions">
           <button type="button" class="button button--primary" data-action="retry-connection">
-            Try again
+            ${t('mp.error.tryAgain')}
           </button>
           <button type="button" class="button button--ghost" data-action="back-to-form">
-            Change room
+            ${t('mp.error.changeRoom')}
           </button>
           <button type="button" class="button button--ghost" data-action="play-solo">
-            Play solo
+            ${t('mp.playSolo')}
           </button>
         </div>
       </section>

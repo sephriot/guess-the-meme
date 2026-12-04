@@ -59,6 +59,112 @@ export const en = {
     'Use the fallback clip, or continue without a clip. Continuing scores 0 points for this round.',
   'error.hintNoFallback':
     'You can continue without a clip. This round scores 0 points.',
+
+  'mp.eyebrow': 'Play with friends',
+  'mp.form.title': 'Choose a room',
+  'mp.form.lead':
+    'Create a room and share its name or link with friends, or join a room a friend already made.',
+  'mp.form.tabsAria': 'Create or join a room',
+  'mp.form.createTab': 'Create',
+  'mp.form.joinTab': 'Join',
+  'mp.form.nicknameLabel': 'Nickname',
+  'mp.form.nicknamePlaceholder': 'Your name',
+  'mp.form.roomLabel': 'Room name',
+  'mp.form.roomPlaceholder': 'for example movie-night',
+  'mp.form.roomHint': '3–24 letters, numbers, or dashes.',
+  'mp.form.createSubmit': 'Create room',
+  'mp.form.joinSubmit': 'Join room',
+  'mp.form.nicknameError': 'Choose a nickname of 1-20 characters.',
+  'mp.form.roomError': 'Invalid room name (3–24 letters, numbers, or dashes).',
+  'mp.playSolo': 'Play solo',
+
+  'mp.connecting.create': 'Creating room…',
+  'mp.connecting.join': 'Joining room…',
+  'mp.connecting.hint': 'This can take a few seconds.',
+
+  'mp.room': 'Room',
+  'mp.lobby.copyName': 'Copy name',
+  'mp.lobby.copySuccess': 'Copied!',
+  'mp.lobby.copyFailure': 'Could not copy. Select the room name and copy it.',
+  'mp.lobby.membersAria': 'Players in this room',
+  'mp.lobby.invite':
+    'Invite friends with the room name or share this page link. The game starts when everyone is ready (at least two players).',
+  'mp.lobby.spectatorNote':
+    'You joined as a spectator. Ready-up is closed for this run.',
+  'mp.lobby.leave': 'Leave room',
+  'mp.lobby.ready': "I'm ready",
+  'mp.member.waiting': 'Waiting for players…',
+  'mp.member.ready': 'Ready',
+  'mp.member.notReady': 'Not ready',
+  'mp.member.watching': 'Watching',
+  'mp.member.you': 'You',
+  'mp.member.spectator': 'Spectator',
+
+  'mp.status.waitingForPlayer': 'Waiting for at least one more player.',
+  'mp.status.starting': 'Everyone is ready. Starting the game…',
+  'mp.status.waitingForReady': 'Waiting for everyone to be ready.',
+
+  'mp.runStarted.room': 'Room {room}',
+  'mp.runStarted.title': 'Run started!',
+  'mp.runStarted.lead':
+    'Everyone is ready. The game has started for all players in this room.',
+  'mp.runStarted.waiting': 'Waiting for the first shared round…',
+
+  'mp.error.roomNotFoundTitle': 'Room not found',
+  'mp.error.roomExistsTitle': 'Room already exists',
+  'mp.error.roomFullTitle': 'Room is full',
+  'mp.error.busyTitle': 'Multiplayer is busy',
+  'mp.error.connectTitle': 'Could not connect',
+  'mp.error.roomNotFound':
+    'Check the name, or ask your friend to create the room.',
+  'mp.error.roomExists':
+    'That room already exists. Pick another name, or join the existing room.',
+  'mp.error.roomFull': 'Try another room, or play solo.',
+  'mp.error.invalidName':
+    'Invalid room name (3–24 letters, numbers, or dashes).',
+  'mp.error.invalidNickname': 'Choose a nickname of 1-20 characters.',
+  'mp.error.quotaExhausted':
+    'Multiplayer is busy right now. Try again later, or play solo.',
+  'mp.error.badMessage': 'Something went wrong. Try again, or play solo.',
+  'mp.error.joinThisRoom': 'Join this room',
+  'mp.error.tryAgain': 'Try again',
+  'mp.error.tryAnotherRoom': 'Try another room',
+  'mp.error.offlineTitle': "Can't reach the room server",
+  'mp.error.offline':
+    'Check your connection, then try again. Solo play always works.',
+  'mp.error.roomHint': 'Room: {room}',
+  'mp.error.changeRoom': 'Change room',
+
+  'mp.round.waitingForPlayers': 'Waiting for players…',
+  'mp.round.over': 'Round over',
+  'mp.round.lockedIn': 'Locked in',
+  'mp.round.waitForLoad': 'Waiting for every player to load the clip…',
+  'mp.round.clipUnavailable':
+    'The clip is unavailable. The round will start anyway; answer from the names.',
+  'mp.round.loading': 'Round {round} is loading',
+  'mp.watch.badge': 'Watching',
+  'mp.watch.nextGame': 'You can join the next game.',
+  'mp.reveal.autoNext': 'The room starts the following round automatically.',
+
+  'mp.leaderboard.title': 'Leaderboard',
+  'mp.leaderboard.finalTitle': 'Final ranking',
+  'mp.leaderboard.correctTitle': '{count} correct',
+  'mp.leaderboard.nobodyCorrect': 'Nobody answered correctly this round.',
+  'mp.leaderboard.firstCorrect': 'First correct: <strong>{name}</strong>',
+  'mp.dots.correct': '{nickname} answered correctly',
+  'mp.dots.incorrect': '{nickname} answered incorrectly',
+  'mp.dots.unknownPlayer': 'A player',
+
+  'mp.results.eyebrow': 'Final results',
+  'mp.results.title': 'Run complete',
+  'mp.results.roundFinished': 'The round is finished.',
+  'mp.results.allRoundsFinished': 'All {rounds} rounds are finished.',
+  'mp.rematch.spectator':
+    'You are watching. Seated players can ready up for a rematch.',
+  'mp.rematch.waitingForPlayer':
+    'Waiting for at least one more player before a rematch can start.',
+  'mp.rematch.starting': 'Everyone is ready. Starting a fresh run…',
+  'mp.rematch.waiting': '{ready} of {seated} ready. Waiting for {waiting}.',
 } as const;
 
 export type MessageKey = keyof typeof en;

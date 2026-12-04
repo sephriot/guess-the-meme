@@ -1,5 +1,6 @@
 import { ROUND_MS } from '../config';
 import { prefetchGifMp4Url } from '../data/giphy';
+import type { MessageKey } from '../i18n';
 import type { Meme } from '../types';
 import {
   applyConnectionLost,
@@ -40,6 +41,8 @@ export interface MountMultiplayerOptions {
 export interface MultiplayerHandle {
   open(): void;
   tick(): void;
+  refresh(): void;
+  isActive(): boolean;
   destroy(): void;
 }
 
@@ -98,7 +101,7 @@ export function mountMultiplayer({
   });
   let connection: RoomConnection | null = null;
   let active = false;
-  let copyStatus: string | null = null;
+  let copyStatusKey: MessageKey | null = null;
   let serverOffsetMs = 0;
   let resumeRoundIndex = 0;
   let resumeAnswerDots: RoundAnswerDot[] = [];
@@ -309,7 +312,7 @@ export function mountMultiplayer({
 
     renderedKey = null;
     finishedRendered = false;
-    root.innerHTML = renderMultiplayerScreen(state, { copyStatus });
+    root.innerHTML = renderMultiplayerScreen(state, { copyStatusKey });
   };
 
   const tick = (): void => {
@@ -404,7 +407,7 @@ export function mountMultiplayer({
         intent: state.intent,
         resumeToken: state.resumeToken ?? undefined,
         onMessage: (message) => {
-          copyStatus = null;
+          copyStatusKey = null;
 
           if (message.type === 'welcome') {
             serverOffsetMs = message.snapshot.serverTime - now();
@@ -491,7 +494,7 @@ export function mountMultiplayer({
     });
 
     state = decision.state;
-    copyStatus = null;
+    copyStatusKey = null;
     render();
 
     if (decision.ok) {
@@ -503,7 +506,7 @@ export function mountMultiplayer({
     const decision = beginConnecting(state);
 
     state = decision.state;
-    copyStatus = null;
+    copyStatusKey = null;
     render();
 
     if (decision.ok) {
@@ -535,7 +538,7 @@ export function mountMultiplayer({
     }
 
     const done = (): void => {
-      copyStatus = 'Copied!';
+      copyStatusKey = 'mp.lobby.copySuccess';
       render();
     };
 
@@ -544,17 +547,17 @@ export function mountMultiplayer({
         .writeText(state.roomName)
         .then(done)
         .catch(() => {
-          copyStatus = fallbackCopy(state.roomName)
-            ? 'Copied!'
-            : 'Could not copy. Select the room name and copy it.';
+          copyStatusKey = fallbackCopy(state.roomName)
+            ? 'mp.lobby.copySuccess'
+            : 'mp.lobby.copyFailure';
           render();
         });
       return;
     }
 
-    copyStatus = fallbackCopy(state.roomName)
-      ? 'Copied!'
-      : 'Could not copy. Select the room name and copy it.';
+    copyStatusKey = fallbackCopy(state.roomName)
+      ? 'mp.lobby.copySuccess'
+      : 'mp.lobby.copyFailure';
     render();
   };
 
@@ -566,7 +569,7 @@ export function mountMultiplayer({
       intent: prefillRoom.length > 0 ? 'join' : 'create',
       roomInput: prefillRoom,
     });
-    copyStatus = null;
+    copyStatusKey = null;
     render();
   };
 
@@ -575,8 +578,23 @@ export function mountMultiplayer({
     leaveConnection();
     resetRemote();
     state = createMultiplayerState();
-    copyStatus = null;
+    copyStatusKey = null;
     onPlaySolo();
+  };
+
+  /**
+   * Re-render the current view in the new locale without touching the socket,
+   * the ready flags, the typed form values, or the running round clock.
+   */
+  const refresh = (): void => {
+    if (!active) {
+      return;
+    }
+
+    readForm();
+    renderedKey = null;
+    finishedRendered = false;
+    render();
   };
 
   const handleClick = (event: MouseEvent): void => {
@@ -606,12 +624,12 @@ export function mountMultiplayer({
     switch (action) {
       case 'select-create':
         readForm();
-        state = { ...state, intent: 'create', formError: null };
+        state = { ...state, intent: 'create', formErrorKey: null };
         render();
         break;
       case 'select-join':
         readForm();
-        state = { ...state, intent: 'join', formError: null };
+        state = { ...state, intent: 'join', formErrorKey: null };
         render();
         break;
       case 'join-this-room':
@@ -619,9 +637,8 @@ export function mountMultiplayer({
           ...state,
           view: 'form',
           intent: 'join',
-          formError: null,
+          formErrorKey: null,
           errorCode: null,
-          errorMessage: null,
         };
         render();
         break;
@@ -727,6 +744,8 @@ export function mountMultiplayer({
   return {
     open,
     tick,
+    refresh,
+    isActive: () => active,
     destroy: () => {
       leaveConnection();
       resetRemote();

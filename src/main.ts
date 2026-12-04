@@ -32,11 +32,14 @@ const multiplayer = mountMultiplayer({
 });
 
 /**
- * Multiplayer screens are still English-only until the follow-up translation
- * issue, so a language change must never replace them with a solo screen.
+ * The solo screen refreshes from its engine; an active multiplayer view
+ * re-renders from its own state so typed input, ready flags and the round clock
+ * survive a language change.
  */
 const stopLocaleRefresh = onLocaleChange(() => {
-  if (app.querySelector('.screen--multiplayer, [data-timer-dots]') === null) {
+  if (multiplayer.isActive()) {
+    multiplayer.refresh();
+  } else {
     game.refresh();
   }
 });

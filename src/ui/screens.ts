@@ -197,15 +197,15 @@ export function renderRoundScreen(
     let headline: string;
 
     if (isSpectator) {
-      headline = 'Round over';
+      headline = t('mp.round.over');
     } else if (round.correct) {
       headline = t('reveal.correct', { score: formatScore(round.score) });
     } else if (mediaSkipped) {
       headline = t('reveal.mediaUnavailable');
     } else if (isMultiplayer && round.timedOut) {
-      headline = "Time's up! +0 points";
+      headline = t('reveal.timeUp');
     } else if (isMultiplayer) {
-      headline = 'Not quite. +0 points';
+      headline = t('reveal.wrong');
     } else if (round.timedOut) {
       headline = t('reveal.timeUp');
     } else {
@@ -214,9 +214,7 @@ export function renderRoundScreen(
 
     const overlayAction = isMultiplayer ? '' : ' data-action="advance"';
     const overlayModifier = isMultiplayer ? ' reveal-overlay--static' : '';
-    const hint = isMultiplayer
-      ? 'The room starts the following round automatically.'
-      : t('reveal.hint');
+    const hint = isMultiplayer ? t('mp.reveal.autoNext') : t('reveal.hint');
     const revealDetails = screenOptions.revealDetails ?? '';
     const cardModifier =
       isSpectator
@@ -239,8 +237,8 @@ export function renderRoundScreen(
   const watchingNote = isSpectator
     ? `
       <p class="mp-watch" role="status">
-        <span class="mp-watch__badge">Watching</span>
-        <span class="mp-watch__note">You can join the next game.</span>
+        <span class="mp-watch__badge">${t('mp.watch.badge')}</span>
+        <span class="mp-watch__note">${t('mp.watch.nextGame')}</span>
       </p>
     `
     : '';
@@ -266,7 +264,7 @@ export function renderRoundScreen(
           ${showDotTrack ? `<div class="timer__dots" data-timer-dots>${screenOptions.timerDots}</div>` : ''}
         </div>
         <div class="timer__meta">
-          <span aria-live="polite">${escapeHtml(timerLabel)}</span>
+          <span class="timer__label" aria-live="polite">${escapeHtml(timerLabel)}</span>
           <span class="timer__value" data-timer-text>${remainingSeconds}s</span>
         </div>
       </section>

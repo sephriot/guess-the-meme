@@ -88,9 +88,7 @@ describe('form validation', () => {
 
     expect(decision.ok).toBe(false);
     expect(decision.state.view).toBe('form');
-    expect(decision.state.formError).toBe(
-      'Invalid room name (3–24 letters, numbers, or dashes).',
-    );
+    expect(decision.state.formErrorKey).toBe('mp.form.roomError');
   });
 
   it('normalizes the room name and enters the connecting view', () => {
@@ -112,14 +110,14 @@ describe('form validation', () => {
     );
 
     expect(validation.ok).toBe(false);
-    expect(validation.formError).toBe('Choose a nickname of 1-20 characters.');
+    expect(validation.formErrorKey).toBe('mp.form.nicknameError');
   });
 });
 
 describe('server error copy', () => {
   it('uses clear English messages for every room error', () => {
     expect(errorCopy('room-exists')).toBe(
-      'Pick another name, or join the existing room.',
+      'That room already exists. Pick another name, or join the existing room.',
     );
     expect(errorCopy('room-not-found')).toBe(
       'Check the name, or ask your friend to create the room.',
@@ -252,7 +250,8 @@ describe('lobby state', () => {
     });
 
     expect(state.view).toBe('error');
-    expect(state.errorMessage).toBe(
+    expect(state.errorCode).toBe('room-not-found');
+    expect(errorCopy(state.errorCode ?? 'bad-message')).toBe(
       'Check the name, or ask your friend to create the room.',
     );
   });

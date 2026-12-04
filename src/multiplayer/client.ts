@@ -1,5 +1,5 @@
+import { t, type MessageKey } from '../i18n';
 import {
-  MULTIPLAYER_BUSY_MESSAGE,
   type ClientIntent,
   type ClientMessage,
   type ErrorCode,
@@ -36,8 +36,7 @@ export interface MultiplayerState {
   spectatorPlayerIds: string[];
   startedAt: number | null;
   errorCode: ErrorCode | null;
-  errorMessage: string | null;
-  formError: string | null;
+  formErrorKey: MessageKey | null;
 }
 
 export interface MultiplayerPrefill {
@@ -50,7 +49,7 @@ export interface FormValidation {
   ok: boolean;
   nickname: string;
   roomName: string;
-  formError: string | null;
+  formErrorKey: MessageKey | null;
 }
 
 export interface ConnectDecision {
@@ -100,29 +99,50 @@ export function normalizeNickname(raw: string): string | null {
     : null;
 }
 
-export function invalidRoomNameCopy(): string {
-  return 'Invalid room name (3–24 letters, numbers, or dashes).';
+export function invalidRoomNameKey(): MessageKey {
+  return 'mp.form.roomError';
 }
 
-/** Server errors are mapped by code so the UI always shows clear English. */
-export function errorCopy(code: ErrorCode): string {
+export function invalidRoomNameCopy(): string {
+  return t(invalidRoomNameKey());
+}
+
+const ERROR_KEYS: Record<ErrorCode, MessageKey> = {
+  'room-exists': 'mp.error.roomExists',
+  'room-not-found': 'mp.error.roomNotFound',
+  'room-full': 'mp.error.roomFull',
+  'invalid-name': 'mp.error.invalidName',
+  'invalid-nickname': 'mp.error.invalidNickname',
+  'quota-exhausted': 'mp.error.quotaExhausted',
+  'bad-message': 'mp.error.badMessage',
+};
+
+/** Every server error code maps to a translation key, never to server text. */
+export function errorKey(code: ErrorCode | null): MessageKey {
+  return code === null
+    ? 'mp.error.badMessage'
+    : (ERROR_KEYS[code] ?? 'mp.error.badMessage');
+}
+
+/** The error card heading, resolved at render time so it follows the locale. */
+export function errorTitleKey(code: ErrorCode | null): MessageKey {
   switch (code) {
-    case 'room-exists':
-      return 'Pick another name, or join the existing room.';
     case 'room-not-found':
-      return 'Check the name, or ask your friend to create the room.';
+      return 'mp.error.roomNotFoundTitle';
+    case 'room-exists':
+      return 'mp.error.roomExistsTitle';
     case 'room-full':
-      return 'Try another room, or play solo.';
-    case 'invalid-name':
-      return invalidRoomNameCopy();
-    case 'invalid-nickname':
-      return 'Choose a nickname of 1-20 characters.';
+      return 'mp.error.roomFullTitle';
     case 'quota-exhausted':
-      return MULTIPLAYER_BUSY_MESSAGE;
-    case 'bad-message':
+      return 'mp.error.busyTitle';
     default:
-      return 'Something went wrong. Try again, or play solo.';
+      return 'mp.error.connectTitle';
   }
+}
+
+/** English-or-current-locale copy for callers that need a string now. */
+export function errorCopy(code: ErrorCode): string {
+  return t(errorKey(code));
 }
 
 export function createMultiplayerState(
@@ -146,8 +166,7 @@ export function createMultiplayerState(
     spectatorPlayerIds: [],
     startedAt: null,
     errorCode: null,
-    errorMessage: null,
-    formError: null,
+    formErrorKey: null,
   };
 }
 
@@ -159,7 +178,7 @@ export function validateForm(state: MultiplayerState): FormValidation {
       ok: false,
       nickname: '',
       roomName: '',
-      formError: 'Choose a nickname of 1-20 characters.',
+      formErrorKey: 'mp.form.nicknameError',
     };
   }
 
@@ -170,11 +189,11 @@ export function validateForm(state: MultiplayerState): FormValidation {
       ok: false,
       nickname,
       roomName: '',
-      formError: invalidRoomNameCopy(),
+      formErrorKey: invalidRoomNameKey(),
     };
   }
 
-  return { ok: true, nickname, roomName, formError: null };
+  return { ok: true, nickname, roomName, formErrorKey: null };
 }
 
 /**
@@ -191,7 +210,7 @@ export function beginConnecting(state: MultiplayerState): ConnectDecision {
         ...state,
         view: 'form',
         nickname: validation.nickname || state.nickname,
-        formError: validation.formError,
+        formErrorKey: validation.formErrorKey,
       },
     };
   }
@@ -204,8 +223,7 @@ export function beginConnecting(state: MultiplayerState): ConnectDecision {
       nickname: validation.nickname,
       roomName: validation.roomName,
       errorCode: null,
-      errorMessage: null,
-      formError: null,
+      formErrorKey: null,
     },
   };
 }
@@ -226,8 +244,7 @@ export function applyServerMessage(
         seatedPlayerIds: message.seatedPlayerIds,
         spectatorPlayerIds: message.spectatorPlayerIds,
         errorCode: null,
-        errorMessage: null,
-        formError: null,
+        formErrorKey: null,
       };
     case 'run-started':
       return {
@@ -235,8 +252,7 @@ export function applyServerMessage(
         view: 'run-started',
         startedAt: message.startedAt,
         errorCode: null,
-        errorMessage: null,
-        formError: null,
+        formErrorKey: null,
       };
     case 'run-end':
       // The final table stays on screen, while the lobby snapshot opens the
@@ -249,8 +265,7 @@ export function applyServerMessage(
         ...state,
         view: 'error',
         errorCode: message.code,
-        errorMessage: errorCopy(message.code),
-        formError: null,
+        formErrorKey: null,
       };
     default:
       // Round messages belong to later multiplayer tickets. Keep the lobby
@@ -308,8 +323,7 @@ export function applyConnectionLost(
     ...state,
     view: 'offline',
     errorCode: null,
-    errorMessage: null,
-    formError: null,
+    formErrorKey: null,
   };
 }
 
@@ -327,8 +341,7 @@ export function backToForm(state: MultiplayerState): MultiplayerState {
     spectatorPlayerIds: [],
     startedAt: null,
     errorCode: null,
-    errorMessage: null,
-    formError: null,
+    formErrorKey: null,
   };
 }
 
@@ -362,11 +375,11 @@ export function readyToggleMessage(
   return me.ready ? { type: 'unready' } : { type: 'ready' };
 }
 
-export function lobbyStatusCopy(state: MultiplayerState): string {
+export function lobbyStatusKey(state: MultiplayerState): MessageKey {
   const seated = state.seatedPlayerIds.length;
 
   if (seated < 2) {
-    return 'Waiting for at least one more player.';
+    return 'mp.status.waitingForPlayer';
   }
 
   const seatedMembers = state.members.filter(
@@ -374,10 +387,15 @@ export function lobbyStatusCopy(state: MultiplayerState): string {
   );
 
   if (seatedMembers.every((member) => member.ready)) {
-    return 'Everyone is ready. Starting the game…';
+    return 'mp.status.starting';
   }
 
-  return 'Waiting for everyone to be ready.';
+  return 'mp.status.waitingForReady';
+}
+
+/** Resolved at render time so the line follows a language change. */
+export function lobbyStatusCopy(state: MultiplayerState): string {
+  return t(lobbyStatusKey(state));
 }
 
 /** The room server hands out one normalized URL path per room. */

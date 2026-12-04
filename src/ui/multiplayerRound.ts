@@ -1,5 +1,6 @@
 import { ROUND_MS } from '../config';
 import type { OptionTuple } from '../game/distractors';
+import { t } from '../i18n';
 import type {
   LeaderboardEntry,
   LobbyMember,
@@ -68,7 +69,9 @@ function renderLeaderboard(
   }
 
   const modifier = options.final === true ? ' mp-table--final' : '';
-  const title = options.final === true ? 'Final ranking' : 'Leaderboard';
+  const title = t(
+    options.final === true ? 'mp.leaderboard.finalTitle' : 'mp.leaderboard.title',
+  );
   const rows = entries
     .map((entry, index) => {
       const isLocal =
@@ -76,14 +79,14 @@ function renderLeaderboard(
         localPlayerId !== undefined &&
         entry.playerId === localPlayerId;
       const you = isLocal
-        ? ' <span class="mp-table__you">You</span>'
+        ? ` <span class="mp-table__you">${t('mp.member.you')}</span>`
         : '';
 
       return `
         <li class="mp-table__row${isLocal ? ' mp-table__row--you' : ''}">
           <span class="mp-table__rank">${index + 1}</span>
           <span class="mp-table__name">${renderColorSwatch(entry.color)}${escapeHtml(entry.nickname)}${you}</span>
-          <span class="mp-table__correct" title="${entry.correctCount} correct">${entry.correctCount}</span>
+          <span class="mp-table__correct" title="${escapeHtml(t('mp.leaderboard.correctTitle', { count: entry.correctCount }))}">${entry.correctCount}</span>
           <span class="mp-table__score">${formatScore(entry.score)}</span>
         </li>
       `;
@@ -115,8 +118,8 @@ function renderRevealDetails(
       : view.leaderboard.find((entry) => entry.playerId === first);
   const firstLine =
     firstEntry === undefined
-      ? '<p class="mp-table__first">Nobody answered correctly this round.</p>'
-      : `<p class="mp-table__first">First correct: <strong>${escapeHtml(firstEntry.nickname)}</strong></p>`;
+      ? `<p class="mp-table__first">${t('mp.leaderboard.nobodyCorrect')}</p>`
+      : `<p class="mp-table__first">${t('mp.leaderboard.firstCorrect', { name: escapeHtml(firstEntry.nickname) })}</p>`;
 
   return `${firstLine}${renderLeaderboard(view.leaderboard, localPlayerId)}`;
 }
@@ -179,7 +182,7 @@ function renderAnswerDots(
   return dots
     .map((dot) => {
       const player = lookup.get(dot.playerId);
-      const nickname = player?.nickname ?? 'A player';
+      const nickname = player?.nickname ?? t('mp.dots.unknownPlayer');
       const color = player?.color ?? '#E6E6E6';
       const percent = dotLeftPercent(dot.elapsedMs);
       const left = `${Math.round(percent * 100) / 100}%`;
@@ -191,9 +194,10 @@ function renderAnswerDots(
         ? ' timer-dot--correct'
         : ' timer-dot--wrong';
       const localModifier = local ? ' timer-dot--local' : '';
-      const label = `${nickname} answered ${
-        dot.correct ? 'correctly' : 'incorrectly'
-      }`;
+      const label = t(
+        dot.correct ? 'mp.dots.correct' : 'mp.dots.incorrect',
+        { nickname },
+      );
       const playerId = escapeHtml(dot.playerId);
 
       return `<span class="timer-dot${modifier}${localModifier}" style="left: ${left}; --dot-color: ${escapeHtml(color)}" data-dot-player-id="${playerId}"><span class="visually-hidden">${escapeHtml(label)}</span></span>`;
@@ -204,18 +208,18 @@ function renderAnswerDots(
 /** The short timer label never wraps, so answering cannot move the stage. */
 export function multiplayerTimerLabel(view: RemoteRunView): string {
   if (view.phase === 'waiting') {
-    return 'Waiting for players…';
+    return t('mp.round.waitingForPlayers');
   }
 
   if (view.phase === 'reveal') {
-    return 'Round over';
+    return t('mp.round.over');
   }
 
   if (view.round !== null && view.round.selectedOptionId !== null) {
-    return 'Locked in';
+    return t('mp.round.lockedIn');
   }
 
-  return 'Time left';
+  return t('round.timeLeft');
 }
 
 /**
@@ -269,18 +273,18 @@ export function renderMultiplayerRoundWait(
   const roundNumber = view.roundIndex + 1;
   const copy =
     mediaError === null
-      ? 'Waiting for every player to load the clip…'
-      : 'The clip is unavailable. The round will start anyway; answer from the names.';
+      ? t('mp.round.waitForLoad')
+      : t('mp.round.clipUnavailable');
 
   return `
     <main class="screen screen--multiplayer">
       <section class="panel panel--multiplayer panel--centered" aria-live="polite">
-        <p class="eyebrow">Room</p>
+        <p class="eyebrow">${t('mp.room')}</p>
         <span class="mp-spinner" aria-hidden="true"></span>
-        <h1 class="title title--compact">Round ${roundNumber} is loading</h1>
+        <h1 class="title title--compact">${t('mp.round.loading', { round: roundNumber })}</h1>
         <p class="mp-lead">${copy}</p>
         <button type="button" class="button button--ghost" data-action="play-solo">
-          Play solo
+          ${t('mp.playSolo')}
         </button>
       </section>
     </main>
@@ -353,18 +357,18 @@ function rematchStatusCopy(
   localRole: PlayerRole | null | undefined,
 ): string {
   if (localRole === 'spectator') {
-    return 'You are watching. Seated players can ready up for a rematch.';
+    return t('mp.rematch.spectator');
   }
 
   const seated = members.filter((member) => member.role === 'seated');
   const ready = seated.filter((member) => member.ready);
 
   if (seated.length < 2) {
-    return 'Waiting for at least one more player before a rematch can start.';
+    return t('mp.rematch.waitingForPlayer');
   }
 
   if (ready.length === seated.length) {
-    return 'Everyone is ready. Starting a fresh run…';
+    return t('mp.rematch.starting');
   }
 
   const waiting = seated
@@ -372,7 +376,11 @@ function rematchStatusCopy(
     .map((member) => escapeHtml(member.nickname))
     .join(', ');
 
-  return `${ready.length} of ${seated.length} ready. Waiting for ${waiting}.`;
+  return t('mp.rematch.waiting', {
+    ready: ready.length,
+    seated: seated.length,
+    waiting,
+  });
 }
 
 function renderRematchStatus(options: MultiplayerResultsOptions): string {
@@ -406,7 +414,7 @@ function renderRematchReadyButton(options: MultiplayerResultsOptions): string {
             data-action="toggle-ready"
             aria-pressed="${local.ready ? 'true' : 'false'}"
           >
-            ${local.ready ? 'Ready' : "I'm ready"}
+            ${local.ready ? t('mp.member.ready') : t('mp.lobby.ready')}
           </button>`;
 }
 
@@ -417,8 +425,8 @@ export function renderMultiplayerRunComplete(
 ): string {
   const progress =
     view.totalRounds === 1
-      ? 'The round is finished.'
-      : `All ${view.totalRounds} rounds are finished.`;
+      ? t('mp.results.roundFinished')
+      : t('mp.results.allRoundsFinished', { rounds: view.totalRounds });
   const table = renderLeaderboard(
     view.leaderboard,
     options.localPlayerId ?? null,
@@ -428,18 +436,18 @@ export function renderMultiplayerRunComplete(
   return `
     <main class="screen screen--multiplayer screen--results">
       <section class="panel panel--multiplayer panel--centered panel--results">
-        <p class="eyebrow">Final results</p>
-        <h1 class="title title--compact">Run complete</h1>
+        <p class="eyebrow">${t('mp.results.eyebrow')}</p>
+        <h1 class="title title--compact">${t('mp.results.title')}</h1>
         <p class="mp-lead">${progress}</p>
         ${table}
         ${renderRematchStatus(options)}
         <div class="mp-actions">
           ${renderRematchReadyButton(options)}
           <button type="button" class="button button--primary" data-action="play-solo">
-            Play solo
+            ${t('mp.playSolo')}
           </button>
           <button type="button" class="button button--ghost" data-action="leave-room">
-            Leave room
+            ${t('mp.lobby.leave')}
           </button>
         </div>
       </section>
