@@ -65,6 +65,16 @@ export function mountLanguageSwitcher(): LanguageSwitcherHandle {
   host.append(trigger, menu);
 
   let open = false;
+  let pendingFocusOut: number | null = null;
+
+  const cancelPendingFocusOut = (): void => {
+    if (pendingFocusOut === null) {
+      return;
+    }
+
+    window.clearTimeout(pendingFocusOut);
+    pendingFocusOut = null;
+  };
 
   const updateLabels = (): void => {
     const locale = getLocale();
@@ -98,6 +108,7 @@ export function mountLanguageSwitcher(): LanguageSwitcherHandle {
       return;
     }
 
+    cancelPendingFocusOut();
     open = true;
     host.dataset.open = 'true';
     menu.hidden = false;
@@ -113,6 +124,7 @@ export function mountLanguageSwitcher(): LanguageSwitcherHandle {
       return;
     }
 
+    cancelPendingFocusOut();
     open = false;
     host.dataset.open = 'false';
     menu.hidden = true;
@@ -123,17 +135,67 @@ export function mountLanguageSwitcher(): LanguageSwitcherHandle {
     }
   };
 
+  const localeFromTarget = (target: EventTarget | null): Locale | null => {
+    if (!(target instanceof Element)) {
+      return null;
+    }
+
+    const option = target.closest<HTMLButtonElement>('[data-locale]');
+    const locale = option?.dataset.locale;
+
+    return isLocale(locale) ? locale : null;
+  };
+
+  const chooseOption = (target: EventTarget | null): void => {
+    const locale = localeFromTarget(target);
+
+    if (locale === null) {
+      return;
+    }
+
+    if (locale !== getLocale()) {
+      setLocale(locale);
+    }
+
+    closeMenu(true);
+  };
+
+  const handleTriggerPointerDown = (event: PointerEvent): void => {
+    // The opening gesture belongs to the switcher, so the document-level
+    // outside handlers must not interpret it as a click elsewhere.
+    cancelPendingFocusOut();
+    event.stopPropagation();
+  };
+
   const handleTriggerClick = (event: MouseEvent): void => {
+    // A pointer gesture opens the menu without moving focus into it. This keeps
+    // WebKit from treating the tap as focus leaving the control.
     event.preventDefault();
+    event.stopPropagation();
 
     if (open) {
       closeMenu(true);
     } else {
-      openMenu(true);
+      openMenu(false);
     }
   };
 
   const handleTriggerKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+      // Handle activation here so the browser's synthetic click does not toggle
+      // the menu a second time.
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (open) {
+        closeMenu(true);
+      } else {
+        openMenu(true);
+      }
+
+      return;
+    }
+
     if (
       event.key === 'ArrowDown' ||
       event.key === 'ArrowUp' ||
@@ -141,29 +203,65 @@ export function mountLanguageSwitcher(): LanguageSwitcherHandle {
       event.key === 'ArrowLeft'
     ) {
       event.preventDefault();
-      openMenu(true);
+      openMenu(false);
+
+      const options = [
+        ...menu.querySelectorAll<HTMLButtonElement>('.lang-switch__option'),
+      ];
+
+      if (options.length === 0) {
+        return;
+      }
+
+      const index =
+        event.key === 'ArrowUp' || event.key === 'ArrowLeft'
+          ? options.length - 1
+          : 0;
+
+      options[index]?.focus();
+    }
+  };
+
+  /**
+   * WebKit can hide the option between the pointer gesture and the synthetic
+   * click. Applying the choice on pointerdown keeps the tap from getting lost,
+   * while the click handler remains as a fallback for other input methods.
+   */
+  const handleMenuPointerDown = (event: PointerEvent): void => {
+    if (localeFromTarget(event.target) === null) {
+      return;
+    }
+
+    chooseOption(event.target);
+    event.stopPropagation();
+  };
+
+  const handleMenuMouseDown = (event: MouseEvent): void => {
+    if (localeFromTarget(event.target) !== null) {
+      // Do not move focus away from the trigger before the choice is applied.
+      event.preventDefault();
     }
   };
 
   const handleMenuClick = (event: MouseEvent): void => {
-    const target = event.target;
-
-    if (!(target instanceof Element)) {
-      return;
-    }
-
-    const option = target.closest<HTMLButtonElement>('[data-locale]');
-    const locale = option?.dataset.locale;
-
-    if (option === null || option === undefined || !isLocale(locale)) {
-      return;
-    }
-
-    closeMenu(true);
-    setLocale(locale);
+    chooseOption(event.target);
   };
 
   const handleMenuKeyDown = (event: KeyboardEvent): void => {
+    const optionLocale = localeFromTarget(event.target);
+
+    if (
+      (event.key === 'Enter' ||
+        event.key === ' ' ||
+        event.key === 'Spacebar') &&
+      optionLocale !== null
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      chooseOption(event.target);
+      return;
+    }
+
     const options = [
       ...menu.querySelectorAll<HTMLButtonElement>('.lang-switch__option'),
     ];
@@ -190,6 +288,18 @@ export function mountLanguageSwitcher(): LanguageSwitcherHandle {
     if (nextIndex !== null) {
       event.preventDefault();
       options[nextIndex]?.focus();
+    }
+  };
+
+  const handleDocumentPointerDown = (event: PointerEvent): void => {
+    if (!open) {
+      return;
+    }
+
+    const target = event.target;
+
+    if (!(target instanceof Node) || !host.contains(target)) {
+      closeMenu(false);
     }
   };
 
@@ -232,20 +342,47 @@ export function mountLanguageSwitcher(): LanguageSwitcherHandle {
       return;
     }
 
-    const next = event.relatedTarget;
+    const next = event.relatedTarget ?? null;
 
-    if (next instanceof Node && host.contains(next)) {
+    if (next instanceof Node) {
+      if (host.contains(next)) {
+        return;
+      }
+
+      closeMenu(false);
       return;
     }
 
-    closeMenu(false);
+    // WebKit often reports `relatedTarget: null` when focus moves between the
+    // trigger and an option. Wait a tick, then decide from the real focus owner
+    // instead of closing the menu on that incomplete event.
+    cancelPendingFocusOut();
+    pendingFocusOut = window.setTimeout(() => {
+      pendingFocusOut = null;
+
+      if (!open) {
+        return;
+      }
+
+      const active = document.activeElement;
+
+      if (active instanceof Node && host.contains(active)) {
+        return;
+      }
+
+      closeMenu(false);
+    }, 0);
   };
 
+  trigger.addEventListener('pointerdown', handleTriggerPointerDown);
   trigger.addEventListener('click', handleTriggerClick);
   trigger.addEventListener('keydown', handleTriggerKeyDown);
+  menu.addEventListener('pointerdown', handleMenuPointerDown);
+  menu.addEventListener('mousedown', handleMenuMouseDown);
   menu.addEventListener('click', handleMenuClick);
   menu.addEventListener('keydown', handleMenuKeyDown);
   host.addEventListener('focusout', handleFocusOut);
+  document.addEventListener('pointerdown', handleDocumentPointerDown, true);
   document.addEventListener('click', handleDocumentClick);
   document.addEventListener('keydown', handleDocumentKeyDown, true);
 
@@ -257,11 +394,20 @@ export function mountLanguageSwitcher(): LanguageSwitcherHandle {
   return {
     destroy: () => {
       unsubscribe();
+      cancelPendingFocusOut();
+      trigger.removeEventListener('pointerdown', handleTriggerPointerDown);
       trigger.removeEventListener('click', handleTriggerClick);
       trigger.removeEventListener('keydown', handleTriggerKeyDown);
+      menu.removeEventListener('pointerdown', handleMenuPointerDown);
+      menu.removeEventListener('mousedown', handleMenuMouseDown);
       menu.removeEventListener('click', handleMenuClick);
       menu.removeEventListener('keydown', handleMenuKeyDown);
       host.removeEventListener('focusout', handleFocusOut);
+      document.removeEventListener(
+        'pointerdown',
+        handleDocumentPointerDown,
+        true,
+      );
       document.removeEventListener('click', handleDocumentClick);
       document.removeEventListener('keydown', handleDocumentKeyDown, true);
       host.remove();

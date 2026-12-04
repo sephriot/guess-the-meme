@@ -1365,6 +1365,7 @@ button {
   height: auto;
   border-radius: 1px;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
+  pointer-events: none;
 }
 
 .lang-switch__trigger:hover,
